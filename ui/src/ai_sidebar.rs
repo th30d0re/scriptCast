@@ -1,107 +1,17 @@
 //! R7: collapsible AI sidebar. Requests go to a [`RouterClient`]; the first
 //! real client only appends them to a jsonl queue, because the Laya router
 //! (R1) does not exist yet. Design: Figma `FyNyDUIlkH6Kjqvc3lcR2L` node 1:2.
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Rect, Ui, UiBuilder, vec2};
-use serde::{Deserialize, Serialize};
 
+pub use crate::router_client::{
+    Delivery, JsonlQueueClient, MemoryClient, RouterClient, RouterRequest, Source,
+};
 use crate::theme as t;
 
 pub const WIDTH: f32 = 320.0;
 pub const RAIL_WIDTH: f32 = 36.0;
-
-/// How a request was entered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Source {
-    Typed,
-    Voice,
-}
-
-/// One submission from the sidebar.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RouterRequest {
-    pub id: u64,
-    pub text: String,
-    pub source: Source,
-    /// Episode directory open when the request was made, if any.
-    pub episode: Option<PathBuf>,
-    pub submitted_at: String,
-}
-
-/// What the client did with a request.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Delivery {
-    Queued,
-    Failed(String),
-}
-
-/// The sidebar's only dependency on the router.
-pub trait RouterClient {
-    fn submit(&mut self, request: &RouterRequest) -> Delivery;
-    /// Short label shown under the composer.
-    fn describe(&self) -> String;
-}
-
-/// Appends each request as one JSON line. R1's router will consume the file.
-pub struct JsonlQueueClient {
-    pub path: PathBuf,
-}
-
-impl JsonlQueueClient {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
-    }
-    /// `$SCRIPTCAST_ROUTER_QUEUE`, else `<data dir>/router/queue.jsonl`.
-    pub fn default_path() -> PathBuf {
-        if let Some(path) = std::env::var_os("SCRIPTCAST_ROUTER_QUEUE") {
-            return PathBuf::from(path);
-        }
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-        home.join("Library/Application Support/ScriptCast/router/queue.jsonl")
-    }
-}
-
-impl RouterClient for JsonlQueueClient {
-    fn submit(&mut self, request: &RouterRequest) -> Delivery {
-        let write = || -> std::io::Result<()> {
-            if let Some(parent) = self.path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let line = serde_json::to_string(request).map_err(std::io::Error::other)?;
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&self.path)?;
-            writeln!(file, "{line}")
-        };
-        match write() {
-            Ok(()) => Delivery::Queued,
-            Err(error) => Delivery::Failed(error.to_string()),
-        }
-    }
-    fn describe(&self) -> String {
-        "queue only, router not built (R1)".into()
-    }
-}
-
-/// Keeps requests in memory; used by the headless harness and tests.
-#[derive(Default)]
-pub struct MemoryClient {
-    pub requests: Vec<RouterRequest>,
-}
-
-impl RouterClient for MemoryClient {
-    fn submit(&mut self, request: &RouterRequest) -> Delivery {
-        self.requests.push(request.clone());
-        Delivery::Queued
-    }
-    fn describe(&self) -> String {
-        "queue only, router not built (R1)".into()
-    }
-}
 
 /// Speech-to-text behind the mic button.
 pub trait SpeechToText {
@@ -256,8 +166,16 @@ impl AiSidebar {
                 {
                     self.expanded = true;
                 }
-                let colour = if self.enabled { t::accent() } else { t::TEXT_SUBTLE };
-                ui.label(egui::RichText::new("AI").font(t::bold(t::TEXT_11)).color(colour));
+                let colour = if self.enabled {
+                    t::accent()
+                } else {
+                    t::TEXT_SUBTLE
+                };
+                ui.label(
+                    egui::RichText::new("AI")
+                        .font(t::bold(t::TEXT_11))
+                        .color(colour),
+                );
             });
             return;
         }
@@ -357,7 +275,11 @@ fn message_card(ui: &mut Ui, message: &Message) {
                     Author::You(Source::Voice) => "You (voice)",
                     Author::Router => "Router",
                 };
-                ui.label(egui::RichText::new(who).font(t::bold(t::TEXT_11)).color(t::TEXT_MUTED));
+                ui.label(
+                    egui::RichText::new(who)
+                        .font(t::bold(t::TEXT_11))
+                        .color(t::TEXT_MUTED),
+                );
                 if let Some(status) = &message.status {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(t::text(status, t::TEXT_11, t::STATUS_WARNING));

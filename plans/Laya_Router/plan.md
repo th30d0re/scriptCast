@@ -267,7 +267,8 @@ sequenceDiagram
 | `scriptcast/tools/stage_repair.py`, `tests/test_stage_repair.py` | New (R4) |
 | `experiments/svg_offload/*` | New (R5) — cue list, harness, results, findings |
 | `models/laya-stage-router/` | New, gitignored (R6) |
-| `ui/src/ai_sidebar.rs` | New (R7) — sidebar, `RouterClient`, `JsonlQueueClient`, `SpeechToText` stub |
+| `ui/src/ai_sidebar.rs` | New (R7) — sidebar and `SpeechToText` stub |
+| `ui/src/router_client.rs` | New (R7, shared with R8) — minimal `RouterClient`, `JsonlQueueClient`, `MemoryClient` |
 | `ui/src/app_main.rs`, `ui/src/capture.rs`, `ui/src/lib.rs` | Modified (R7) — left strip in `show`, `--ai-sidebar` flag |
 | `ui/tests/snapshots.rs`, `ui/tests/snapshots/ai_sidebar.png` | Modified/New (R7) |
 

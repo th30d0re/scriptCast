@@ -18,6 +18,7 @@ pub mod pipeline;
 pub mod progress;
 pub mod retime;
 pub mod review;
+pub mod router_client;
 pub mod runner;
 pub mod script;
 pub mod stress_ensemble;
