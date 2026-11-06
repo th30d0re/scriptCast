@@ -200,6 +200,18 @@ fn audition() {
 }
 
 #[test]
+fn stage_scroll() {
+    shot(
+        "stage_scroll",
+        vec![
+            fixture("stage"),
+            OsString::from("--select"),
+            OsString::from("1"),
+        ],
+    );
+}
+
+#[test]
 fn failed_job_banner() {
     let mut args = episode_args(&["--failed-job-fixture"]);
     args.push(fixture("failed-job.log"));
