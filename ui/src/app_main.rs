@@ -279,6 +279,7 @@ pub struct Browser {
     logic_task: Option<DawTask>,
     daw_notice: Option<Result<String, String>>,
     episode: Option<Episode>,
+    ai: crate::ai_sidebar::AiSidebar,
     pending: Option<PendingLoad>,
     error: Option<(PathBuf, String)>,
     preferences: Preferences,
@@ -517,6 +518,12 @@ impl Browser {
         if let Some(mode) = cli.edit_mode {
             app.preferences.edit_mode = mode;
         }
+        app.ai = crate::ai_sidebar::AiSidebar::new(
+            Box::new(crate::ai_sidebar::MemoryClient::default()),
+            Box::new(crate::ai_sidebar::SttStub),
+        );
+        app.ai.expanded = cli.ai_sidebar;
+        app.ai.hidden = !cli.ai_sidebar;
         if let Some(mode) = cli.review_mode {
             app.preferences.discrepancy_mode = mode;
         }
@@ -2434,7 +2441,21 @@ impl Browser {
     }
 }
 impl Browser {
+    /// AI sidebar (R7) on the left, the rest of the app beside it.
     fn show(&mut self, ui: &mut Ui) {
+        if ui.ctx().input_mut(|i| {
+            i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::A)
+        }) {
+            self.ai.expanded = !self.ai.expanded;
+        }
+        let full = ui.max_rect();
+        let (side, rest) = full.split_left_right_at_x(full.left() + self.ai.width());
+        let episode = self.episode.as_ref().map(|episode| episode.dir.clone());
+        self.ai.show(ui, side, episode);
+        let mut main = ui.new_child(egui::UiBuilder::new().max_rect(rest));
+        self.show_main(&mut main);
+    }
+    fn show_main(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         if let Some(w) = self.waveforms.as_mut() {
             w.poll();

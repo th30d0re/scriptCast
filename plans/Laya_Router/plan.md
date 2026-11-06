@@ -149,7 +149,7 @@ See [Tech Plan](tech-plan.md) for full context.
 
 ### Approach
 
-Seven phases, ordered so that every model decision has a referee before it has authority. R0 prepares environments and the labelled set. R1 ships the router in shadow with deterministic rules deciding. R2 adds the session registry and nlm context to the dispatcher and measures brief size against the current practice. R3 builds and calibrates the Tier 2 critic; R4 wires repair through the registry. R5 runs the SVG offload experiment with R3 as its judge. R6 fine-tunes laya on the accumulated labels and promotes individual decisions that pass the gate. R3 can start in parallel with R1–R2 because it touches disjoint files. Repair acts directly once R3's calibration gate passes; the only authority gates are the measured ones (R3 calibration, R6 promotion).
+Eight phases (R0–R7), ordered so that every model decision has a referee before it has authority. R0 prepares environments and the labelled set. R1 ships the router in shadow with deterministic rules deciding. R2 adds the session registry and nlm context to the dispatcher and measures brief size against the current practice. R3 builds and calibrates the Tier 2 critic; R4 wires repair through the registry. R5 runs the SVG offload experiment with R3 as its judge. R6 fine-tunes laya on the accumulated labels and promotes individual decisions that pass the gate. R3 can start in parallel with R1–R2 because it touches disjoint files. Repair acts directly once R3's calibration gate passes; the only authority gates are the measured ones (R3 calibration, R6 promotion).
 
 ### Implementation Steps
 
@@ -204,6 +204,16 @@ Seven phases, ordered so that every model decision has a referee before it has a
 27. When `labels.jsonl` plus labelled `router_log.jsonl` records reach 150 with every lane ≥ 20: fine-tune with the upstream PyTorch harness on MPS, convert with `laya-mlx convert`, store under `models/laya-stage-router/` (gitignored).
 28. Re-run `eval.py` on a held-out 20%. A question is promoted from shadow to deciding when, on the held-out set, accuracy ≥ 0.9, ECE ≤ 0.1, order-flip rate ≤ 0.05, and abstention ≤ 0.2. `rules.toml` gains `decider = "laya"` per promoted question; rules stay as the fallback and the override.
 
+**Phase R7 — AI sidebar (user-facing entry point)**
+
+Design: Figma [ScriptCast — R7 AI Sidebar, frame `AI Sidebar / expanded`](https://www.figma.com/design/FyNyDUIlkH6Kjqvc3lcR2L?node-id=1-2) (collapsed rail: node `1:37`). Colours are the app's `theme.rs` tokens: `BG_SURFACE` panel, `BG_SELECTED` for the operator's messages, `BG_RAISED` for router replies, accent for the AI toggle and Send, `STATUS_WARNING` (gold) for the `queued` status. The Figma frame uses Inter because OpenDyslexic is not installed in Figma; the app renders in its own fonts.
+
+29. `ui/src/ai_sidebar.rs` — `AiSidebar`: a collapsible left panel (320 px expanded, 36 px rail collapsed, toggled by `«`/`»` or Cmd+Shift+A) with an AI on/off toggle, a message list, a multiline input (Cmd+Enter sends) and a Dictate button. When AI is off nothing is sent.
+30. `RouterClient` trait (`submit(&RouterRequest) -> Delivery`, `describe()`). `RouterRequest` = id, text, source (`typed`|`voice`), open episode dir, UTC timestamp. First implementation `JsonlQueueClient` appends one JSON line per request to `$SCRIPTCAST_ROUTER_QUEUE`, default `~/Library/Application Support/ScriptCast/router/queue.jsonl`. `MemoryClient` serves the headless harness. R1's router reads the queue; when it exists, a second client replaces the queue without changing the sidebar.
+31. `SpeechToText` trait behind the mic button. R7 ships `SttStub`, which reports that dictation is not wired. Wiring mlx-whisper (already the optional `verify` extra) needs microphone capture and a model download (`mlx-community/whisper-*`, hundreds of MB); that is R7b and is not done here.
+32. `Browser::show` splits the window: sidebar strip on the left, the existing screens in the rest. The harness hides the sidebar unless `--ai-sidebar` is passed, so earlier snapshots are unchanged.
+33. Tests: unit tests in `ai_sidebar.rs` (jsonl append, empty and disabled submissions, stub dictation); `ui/tests/snapshots.rs::ai_sidebar` types a request, clicks Send and snapshots `tests/snapshots/ai_sidebar.png`.
+
 ### Data Flow Summary
 
 ```mermaid
@@ -257,6 +267,9 @@ sequenceDiagram
 | `scriptcast/tools/stage_repair.py`, `tests/test_stage_repair.py` | New (R4) |
 | `experiments/svg_offload/*` | New (R5) — cue list, harness, results, findings |
 | `models/laya-stage-router/` | New, gitignored (R6) |
+| `ui/src/ai_sidebar.rs` | New (R7) — sidebar, `RouterClient`, `JsonlQueueClient`, `SpeechToText` stub |
+| `ui/src/app_main.rs`, `ui/src/capture.rs`, `ui/src/lib.rs` | Modified (R7) — left strip in `show`, `--ai-sidebar` flag |
+| `ui/tests/snapshots.rs`, `ui/tests/snapshots/ai_sidebar.png` | Modified/New (R7) |
 
 ---
 

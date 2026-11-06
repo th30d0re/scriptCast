@@ -1,5 +1,6 @@
 extern crate self as scriptcast_ui;
 
+pub mod ai_sidebar;
 pub mod audio;
 pub mod checkpoint;
 pub mod cli;

@@ -119,6 +119,7 @@ pub struct Cli {
     pub mute: bool,
     pub simulate_device_loss: bool,
     pub help: bool,
+    pub ai_sidebar: bool,
     pub inspector: Option<crate::inspector::InspectorMode>,
     pub confirm: Option<String>,
     pub run: Option<String>,
@@ -176,6 +177,7 @@ impl Cli {
             mute: false,
             simulate_device_loss: false,
             help: false,
+            ai_sidebar: false,
             inspector: None,
             confirm: None,
             run: None,
@@ -419,6 +421,7 @@ impl Cli {
                 "--simulate-device-loss" => cli.simulate_device_loss = true,
                 "--no-gapless" => cli.no_gapless = true,
                 "--settings" => cli.settings = true,
+                "--ai-sidebar" => cli.ai_sidebar = true,
                 "--inspector-hidden" => cli.inspector_hidden = true,
                 "--running-screenshot" => {
                     cli.running_screenshot = Some(PathBuf::from(

@@ -118,3 +118,32 @@ The Stage loop keeps its existing shape (stills → verify → dispatch) and gai
 6. R5 SVG experiment with R3 as judge.
 7. R6 fine-tune and per-question promotion.
 8. v0.4 experiment X runs on R1–R4 tooling.
+
+## R7: AI sidebar
+
+The sidebar is the operator's way in to the router. It lives in the egui app (`ui/src/ai_sidebar.rs`) and knows the router only through one trait:
+
+```rust
+pub trait RouterClient {
+    fn submit(&mut self, request: &RouterRequest) -> Delivery; // Queued | Failed(String)
+    fn describe(&self) -> String;
+}
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| Transport before R1 | Append-only `queue.jsonl` (`JsonlQueueClient`) | No router process yet; a file is inspectable and R1 can drain it |
+| Queue location | `$SCRIPTCAST_ROUTER_QUEUE`, else `~/Library/Application Support/ScriptCast/router/queue.jsonl` | Outside episode folders, which are render outputs |
+| Speech to text | `SpeechToText` trait, `SttStub` in R7 | mlx-whisper needs mic capture and a large model download; deferred to R7b |
+| Layout | Fixed 320 px left strip; 36 px rail when collapsed | Leaves the existing screens' layout code untouched (they render into the remaining rect) |
+| Tests | `MemoryClient` in the harness; sidebar hidden unless `--ai-sidebar` | Existing snapshots stay byte-identical |
+
+Queue record (one per line):
+
+```json
+{"id":1,"text":"Tighten the pause after turn 2.","source":"typed","episode":"/path/to/ep","submitted_at":"2026-11-06T12:00:00Z"}
+```
+
+Failure modes: an unwritable queue path returns `Delivery::Failed`, shown as a `failed` status and a router reply with the IO error; nothing is retried. Requests with AI off or empty text are dropped before the client. Replies are local placeholders until R1 writes answers back (format to be set in R1).
+
+Design: [Figma frame](https://www.figma.com/design/FyNyDUIlkH6Kjqvc3lcR2L?node-id=1-2).
