@@ -1,0 +1,270 @@
+import Foundation
+import Network
+
+actor RemoteClient {
+    enum ConnectionState: Sendable, Equatable {
+        case disconnected
+        case connecting
+        case connected
+        case failed(String)
+    }
+
+    enum ClientError: LocalizedError {
+        case invalidEndpoint
+        case notConnected
+        case unexpectedReply(String)
+        case incompatible(Int, Int)
+        case server(String, String)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidEndpoint: "The endpoint is not a valid WebSocket URL."
+            case .notConnected: "Not connected to scriptCast Remote."
+            case .unexpectedReply(let type): "Unexpected server reply: \(type)."
+            case .incompatible(let min, let max): "Server supports protocol \(min)…\(max), not protocol 1."
+            case .server(let code, let message): "\(message) (\(code))"
+            }
+        }
+    }
+
+    static let defaultEndpoint = "wss://host.ts.net/v1/ws"
+
+    nonisolated let states: AsyncStream<ConnectionState>
+    private let stateContinuation: AsyncStream<ConnectionState>.Continuation
+    private var connection: NWConnection?
+    private var pending: [Int: CheckedContinuation<Data, Error>] = [:]
+    private var readyContinuation: CheckedContinuation<Void, Error>?
+    private var currentState: ConnectionState = .disconnected
+    private var nextID = 1
+    private var endpoint: URL?
+    private(set) var audioToken: String?
+
+    init() {
+        let pair = AsyncStream<ConnectionState>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        states = pair.stream
+        stateContinuation = pair.continuation
+        stateContinuation.yield(.disconnected)
+    }
+
+    deinit {
+        stateContinuation.finish()
+    }
+
+    func connect(endpoint endpointString: String, appVersion: String, device: String) async throws -> WelcomeBody {
+        disconnect()
+        guard let url = URL(string: endpointString),
+              ["ws", "wss"].contains(url.scheme?.lowercased() ?? ""),
+              url.host != nil else {
+            throw ClientError.invalidEndpoint
+        }
+
+        endpoint = url
+        publish(.connecting)
+
+        let webSocket = NWProtocolWebSocket.Options()
+        webSocket.autoReplyPing = true
+        let parameters = url.scheme?.lowercased() == "wss"
+            ? NWParameters(tls: NWProtocolTLS.Options())
+            : NWParameters(tls: nil)
+        parameters.defaultProtocolStack.applicationProtocols.insert(webSocket, at: 0)
+
+        let connection = NWConnection(to: .url(url), using: parameters)
+        self.connection = connection
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let connection else { return }
+            Task { await self?.handleConnectionState(state, from: connection) }
+        }
+        connection.start(queue: DispatchQueue(label: "app.scriptcast.remote.websocket"))
+        receiveNext(on: connection)
+
+        try await waitUntilReady()
+        let welcome: Envelope<WelcomeBody> = try await request(
+            type: "hello",
+            body: HelloBody(protocol: 1, appVersion: appVersion, device: device),
+            expecting: "welcome"
+        )
+        guard welcome.body.protocol == 1 else {
+            throw ClientError.incompatible(welcome.body.protocol, welcome.body.protocol)
+        }
+        audioToken = welcome.body.audioToken
+        return welcome.body
+    }
+
+    func disconnect() {
+        let oldConnection = connection
+        connection = nil
+        oldConnection?.cancel()
+        publish(.disconnected)
+        connection = nil
+        audioToken = nil
+        failPending(with: ClientError.notConnected)
+        stateContinuation.yield(.disconnected)
+    }
+
+    func listEpisodes() async throws -> [EpisodeSummary] {
+        let response: Envelope<EpisodesBody> = try await request(
+            type: "list_episodes",
+            body: ListEpisodesBody(),
+            expecting: "episodes"
+        )
+        return response.body.episodes
+    }
+
+    func openEpisode(_ episodeID: String) async throws -> EpisodeBody {
+        let response: Envelope<EpisodeBody> = try await request(
+            type: "open_episode",
+            body: OpenEpisodeBody(episodeID: episodeID),
+            expecting: "episode"
+        )
+        return response.body
+    }
+
+    func turns(episodeID: String, offset: Int = 0, limit: Int = 500) async throws -> TurnPageBody {
+        let response: Envelope<TurnPageBody> = try await request(
+            type: "turns",
+            body: TurnsBody(episodeID: episodeID, offset: offset, limit: limit),
+            expecting: "turn_page"
+        )
+        return response.body
+    }
+
+    func audioURL(episodeID: String, turnIndex: Int) -> URL? {
+        guard let endpoint, let audioToken else { return nil }
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
+        components?.scheme = "https"
+        let suffix = "/v1/ws"
+        let basePath = components?.path.hasSuffix(suffix) == true
+            ? String((components?.path ?? "").dropLast(suffix.count))
+            : ""
+        components?.path = "\(basePath)/v1/episodes/\(episodeID)/turns/\(turnIndex)/audio"
+        components?.queryItems = [URLQueryItem(name: "t", value: audioToken)]
+        return components?.url
+    }
+
+    private func request<RequestBody: Codable & Sendable, ResponseBody: Codable & Sendable>(
+        type: String,
+        body: RequestBody,
+        expecting expectedType: String
+    ) async throws -> Envelope<ResponseBody> {
+        guard let connection else { throw ClientError.notConnected }
+        let id = nextID
+        nextID += 1
+        let request = Envelope(messageType: type, id: id, body: body)
+        let encoded = try JSONEncoder().encode(request)
+
+        let metadata = NWProtocolWebSocket.Metadata(opcode: .text)
+        let context = NWConnection.ContentContext(identifier: "message-\(id)", metadata: [metadata])
+        let data = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+            pending[id] = continuation
+            connection.send(content: encoded, contentContext: context, isComplete: true, completion: .contentProcessed { [weak self] error in
+                if let error {
+                    Task { await self?.failRequest(id: id, error: error) }
+                }
+            })
+        }
+
+        let header = try JSONDecoder().decode(MessageHeader.self, from: data)
+        if header.messageType == "incompatible" {
+            let response = try JSONDecoder().decode(Envelope<IncompatibleBody>.self, from: data)
+            throw ClientError.incompatible(response.body.min, response.body.max)
+        }
+        if header.messageType == "error" {
+            let response = try JSONDecoder().decode(Envelope<ErrorBody>.self, from: data)
+            throw ClientError.server(response.body.code, response.body.message)
+        }
+        guard header.messageType == expectedType else {
+            throw ClientError.unexpectedReply(header.messageType)
+        }
+        return try JSONDecoder().decode(Envelope<ResponseBody>.self, from: data)
+    }
+
+    private func waitUntilReady() async throws {
+        switch currentState {
+        case .connected:
+            return
+        case .failed(let message):
+            throw ClientError.server("connection", message)
+        case .connecting, .disconnected:
+            try await withCheckedThrowingContinuation { continuation in
+                readyContinuation = continuation
+            }
+        }
+        throw ClientError.notConnected
+    }
+
+    private func receiveNext(on connection: NWConnection) {
+        connection.receiveMessage { [weak self, weak connection] data, _, _, error in
+            guard let connection else { return }
+            Task {
+                if let error {
+                    await self?.handleReceiveError(error)
+                    return
+                }
+                if let data, !data.isEmpty {
+                    await self?.handleIncoming(data)
+                }
+                await self?.receiveNext(on: connection)
+            }
+        }
+    }
+
+    private func handleIncoming(_ data: Data) {
+        guard let header = try? JSONDecoder().decode(MessageHeader.self, from: data),
+              let id = header.id,
+              let continuation = pending.removeValue(forKey: id) else { return }
+        continuation.resume(returning: data)
+    }
+
+    private func handleConnectionState(_ state: NWConnection.State, from source: NWConnection) {
+        guard source === connection else { return }
+        switch state {
+        case .setup, .preparing:
+            publish(.connecting)
+        case .ready:
+            publish(.connected)
+        case .failed(let error):
+            publish(.failed(error.localizedDescription))
+            failPending(with: error)
+        case .cancelled:
+            publish(.disconnected)
+            failPending(with: ClientError.notConnected)
+        case .waiting(let error):
+            publish(.failed(error.localizedDescription))
+        @unknown default:
+            publish(.failed("Unknown connection state"))
+        }
+    }
+
+    private func handleReceiveError(_ error: NWError) {
+        publish(.failed(error.localizedDescription))
+        failPending(with: error)
+    }
+
+    private func publish(_ state: ConnectionState) {
+        currentState = state
+        stateContinuation.yield(state)
+        switch state {
+        case .connected:
+            readyContinuation?.resume()
+            readyContinuation = nil
+        case .failed(let message):
+            readyContinuation?.resume(throwing: ClientError.server("connection", message))
+            readyContinuation = nil
+        case .disconnected:
+            readyContinuation?.resume(throwing: ClientError.notConnected)
+            readyContinuation = nil
+        case .connecting:
+            break
+        }
+    }
+
+    private func failRequest(id: Int, error: Error) {
+        pending.removeValue(forKey: id)?.resume(throwing: error)
+    }
+
+    private func failPending(with error: Error) {
+        let continuations = pending.values
+        pending.removeAll()
+        continuations.forEach { $0.resume(throwing: error) }
+    }
+}
