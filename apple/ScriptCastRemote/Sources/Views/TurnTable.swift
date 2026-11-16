@@ -228,9 +228,38 @@ struct SelectedTurn: View {
                     VStack(alignment: .leading, spacing: 24) {
                         Text(turn.speaker)
                             .font(.scriptCast(.title2))
-                        Text(turn.text)
-                            .font(.scriptCast(.body))
-                            .textSelection(.enabled)
+                        if model.editingTurn?.index == turn.index {
+                            TextEditor(text: $model.editDraft)
+                                .font(.scriptCast(.body))
+                                .frame(minHeight: 180)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(.secondary.opacity(0.35))
+                                }
+                            HStack {
+                                Button("Save") {
+                                    Task { await model.saveEditedTurn() }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(model.isTurnEditInFlight || model.editDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                Button("Cancel") { model.cancelEditing() }
+                                    .disabled(model.isTurnEditInFlight)
+                            }
+                        } else {
+                            Text(model.editedTurnBodies[turn.index] ?? turn.text)
+                                .font(.scriptCast(.body))
+                                .textSelection(.enabled)
+                            Button("Edit") {
+                                Task { await model.beginEditing(turn) }
+                            }
+                            .disabled(model.isTurnEditInFlight)
+                        }
+                        if !model.editedTurnIndices.isEmpty {
+                            Button("Re-render edited turns") {
+                                Task { await model.planEditedTurns() }
+                            }
+                            .disabled(model.isJobActionInFlight || model.editingTurn != nil)
+                        }
                         HStack {
                             VerificationBadge(verification: turn.verification)
                             Text(turn.verification.label)
@@ -276,6 +305,7 @@ struct SelectedTurn: View {
 }
 
 private struct TurnRow: View {
+    @EnvironmentObject private var model: AppModel
     let turn: Turn
     let isSelected: Bool
     let action: () -> Void
@@ -287,7 +317,7 @@ private struct TurnRow: View {
                     Text(turn.speaker)
                         .font(.scriptCast(.subheadline, weight: .semibold))
                         .foregroundStyle(.tint)
-                    Text(turn.text)
+                    Text(model.editedTurnBodies[turn.index] ?? turn.text)
                         .font(.scriptCast(.body))
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -306,7 +336,7 @@ private struct TurnRow: View {
         .buttonStyle(.plain)
         .listRowBackground(isSelected ? Color.accentColor.opacity(0.10) : Color.clear)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Speaker \(turn.speaker). \(turn.text). Verification: \(turn.verification.label). Duration \(turn.durationMS.durationLabel).")
+        .accessibilityLabel("Speaker \(turn.speaker). \(model.editedTurnBodies[turn.index] ?? turn.text). Verification: \(turn.verification.label). Duration \(turn.durationMS.durationLabel).")
         .accessibilityHint("Shows this turn and playback controls")
     }
 }

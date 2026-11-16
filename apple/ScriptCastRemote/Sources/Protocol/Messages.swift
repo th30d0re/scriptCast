@@ -182,6 +182,56 @@ struct TurnPageBody: Codable, Sendable {
     }
 }
 
+struct GetTurnTextBody: Codable, Sendable {
+    let episodeID: String
+    let index: Int
+
+    enum CodingKeys: String, CodingKey {
+        case episodeID = "episode_id"
+        case index
+    }
+}
+
+struct TurnTextBody: Codable, Sendable {
+    let episodeID: String
+    let index: Int
+    let body: String
+    let scriptSHA256: String
+
+    enum CodingKeys: String, CodingKey {
+        case episodeID = "episode_id"
+        case index
+        case body
+        case scriptSHA256 = "script_sha256"
+    }
+}
+
+struct EditTurnBody: Codable, Sendable {
+    let episodeID: String
+    let index: Int
+    let newBody: String
+    let scriptSHA256: String
+
+    enum CodingKeys: String, CodingKey {
+        case episodeID = "episode_id"
+        case index
+        case newBody = "new_body"
+        case scriptSHA256 = "script_sha256"
+    }
+}
+
+struct EditResultBody: Codable, Sendable {
+    let episodeID: String
+    let index: Int
+    let scriptSHA256: String
+
+    enum CodingKeys: String, CodingKey {
+        case episodeID = "episode_id"
+        case index
+        case scriptSHA256 = "script_sha256"
+    }
+}
+
 struct IncompatibleBody: Codable, Sendable {
     let min: Int
     let max: Int

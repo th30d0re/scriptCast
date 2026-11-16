@@ -33,6 +33,11 @@ final class AppModel: ObservableObject {
     @Published var restorePlan: RestorePlanBody?
     @Published var restoreCheckpoint: Checkpoint?
     @Published var isJobActionInFlight = false
+    @Published var editingTurn: TurnTextBody?
+    @Published var editDraft = ""
+    @Published var editedTurnBodies: [Int: String] = [:]
+    @Published var editedTurnIndices: Set<Int> = []
+    @Published var isTurnEditInFlight = false
 
     let client = RemoteClient()
     let player = TurnPlayer()
@@ -73,8 +78,71 @@ final class AppModel: ObservableObject {
     }
 
     func selectEpisode(_ summary: EpisodeSummary) async {
+        if selectedEpisodeID != summary.episodeID {
+            editingTurn = nil
+            editDraft = ""
+            editedTurnBodies = [:]
+            editedTurnIndices = []
+        }
         selectedEpisodeID = summary.episodeID
         await loadEpisode(summary.episodeID)
+    }
+
+    func beginEditing(_ turn: Turn) async {
+        guard let episodeID = selectedEpisodeID else { return }
+        isTurnEditInFlight = true
+        errorMessage = nil
+        do {
+            let loaded = try await client.getTurnText(episodeID: episodeID, index: turn.index)
+            editingTurn = loaded
+            editDraft = loaded.body
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isTurnEditInFlight = false
+    }
+
+    func cancelEditing() {
+        editingTurn = nil
+        editDraft = ""
+    }
+
+    func saveEditedTurn() async {
+        guard let loaded = editingTurn else { return }
+        isTurnEditInFlight = true
+        errorMessage = nil
+        do {
+            _ = try await client.editTurn(
+                episodeID: loaded.episodeID,
+                index: loaded.index,
+                newBody: editDraft,
+                scriptSHA256: loaded.scriptSHA256
+            )
+            editedTurnBodies[loaded.index] = editDraft
+            editedTurnIndices.insert(loaded.index)
+            editingTurn = nil
+            editDraft = ""
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isTurnEditInFlight = false
+    }
+
+    func planEditedTurns() async {
+        guard let episodeID = selectedEpisodeID, !editedTurnIndices.isEmpty else { return }
+        isJobActionInFlight = true
+        errorMessage = nil
+        do {
+            jobPlan = try await client.planJob(
+                episodeID: episodeID,
+                preset: JobPreset.precisionInsert.rawValue,
+                turns: editedTurnIndices.sorted()
+            )
+            showsJobs = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isJobActionInFlight = false
     }
 
     func planSelectedJob() async {
