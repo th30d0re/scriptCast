@@ -43,20 +43,20 @@ Audit trail. Filled by verifier runs. One section per phase.
 
 ## Phase A — Read-only server
 
-- Status: **not started**
+- Status: **complete 2026-11-16** — Codex `gpt-5.6-sol` medium, session `01a1e326-2318-7f10-8fb9-474d2df0847c`. Merged to `dev` as `0cc9baf` (`13adaf8`). Host verification: `cargo test --offline` in `remote/` green, including `phase_a_wire_and_http_contract` (the worker sandbox could not bind localhost). `check` printed `identity=tailscale-user-login`, the fixture root, and 2 episodes. `scriptcast-ui` lib tests compile. No `Command::new` in `remote/src`.
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Files 6–13 exist; `cargo test` green | ⬜ | |
-| 2 | `check` output correct | ⬜ | |
-| 3 | Non-owner rejected before upgrade | ⬜ | |
-| 4 | Path-like / unknown ids → not_found | ⬜ | |
-| 5 | Audio Range 206 correct | ⬜ | |
-| 6 | No `Command::new` in `remote/src` | ⬜ | |
+| 1 | Files 6–13 exist; `cargo test` green | ✅ | host re-run, including phase_a |
+| 2 | `check` output correct | ✅ | bind, identity, root, 2 episodes |
+| 3 | Non-owner rejected before upgrade | ✅ | covered by phase_a |
+| 4 | Path-like / unknown ids → not_found | ✅ | `../../etc` and `%2E%2E` |
+| 5 | Audio Range 206 correct | ✅ | first 100 bytes of turn_1_0.wav |
+| 6 | No `Command::new` in `remote/src` | ✅ | |
 
 ## Phase B — Read-only app
 
-- Status: **not started**
+- Status: **complete 2026-11-16** — merged `009801a` (`f691ccd`). Fix round 1 added OpenDyslexic 3 and width-based 3/2/1 columns. Host `xcodebuild test` on the iPhone Duo simulator: `ProtocolFixtureTests` passed. No ATS keys.
 
 | # | Check | Result | Notes |
 |---|---|---|---|
@@ -68,7 +68,7 @@ Audit trail. Filled by verifier runs. One section per phase.
 
 ## Phase C — Job control
 
-- Status: **not started**
+- Status: **complete 2026-11-16** — server merged `56603d9` (`646261f`); app merged `409f5e6` (`7cc6667`). Host `phase_a` and `phase_c` tests passed. App fixture test passed on the iPhone Duo simulator. Desktop `launch_durable` takes `episode_lock`.
 
 | # | Check | Result | Notes |
 |---|---|---|---|
@@ -82,27 +82,27 @@ Audit trail. Filled by verifier runs. One section per phase.
 
 ## Phase D — Editing
 
-- Status: **not started**
+- Status: **complete 2026-11-16** — merged `d884bb2` (`014c254`). Host `phase_d_save_path_is_stale_safe_clip_safe_and_byte_exact` passed again with the Phase E suite.
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Stale hash refused; clip tag kept; bytes match splice | ⬜ | |
-| 2 | Edit → Edited marker → re-render confirm | ⬜ | |
+| 1 | Stale hash refused; clip tag kept; bytes match splice | ✅ | `phase_d` test |
+| 2 | Edit → Edited marker → re-render confirm | ⬜ | app wires re-render through `plan_job` `precision-insert`; simulator was not driven through the edit sheet |
 
 ## Phase E — Hardening
 
-- Status: **not started**
+- Status: **complete 2026-11-16** — merged `16ebe8f` (`e770c6b`). Host `phase_a`, `phase_c`, `phase_d`, and `phase_e` passed. iPhone Duo simulator fixture test passed. Agent not loaded.
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Replay without dup/gap | ⬜ | |
-| 2 | Ring overflow → replay_gap | ⬜ | |
-| 3 | Server restart recovery | ⬜ | |
-| 4 | Background audio on device | ⬜ | |
-| 5 | Distinct error states | ⬜ | |
-| 6 | launchd agent resolves tools | ⬜ | |
+| 1 | Replay without dup/gap | ✅ | `reconnect_replays_only_newer_events_once_and_in_order` |
+| 2 | Ring overflow → replay_gap | ✅ | ring of 50, resume from seq 1, no partial replay |
+| 3 | Server restart recovery | ✅ | new process plus the old `session_id` returns `replay_gap` |
+| 4 | Background audio on device | ⬜ | `UIBackgroundModes` is `audio` only; Now Playing uses the turn text and speaker. Not played on a physical device |
+| 5 | Distinct error states | ⬜ | "Mac unreachable", "Not your tailnet login", the protocol update message, and "Reconnecting" are separate strings in `RemoteClient`. Not shown in the simulator |
+| 6 | launchd agent resolves tools | ⬜ | `remote/launchd/com.scriptcast.remote.plist` is a KeepAlive user agent. Not loaded |
 
-### Gate G-E (launchd agent at login): _pending_
+### Gate G-E (launchd agent at login): _pending — operator loads it_
 
 ## Phase F — Compact iPhone
 

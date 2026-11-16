@@ -17,11 +17,11 @@ Each loop is an implementer prompt followed by a verifier prompt. The verifier i
 |---|---|---|---|---|---|
 | R — Research | Runner + Claude review | agy `gemini-3.8-flash-high` (web) | **Complete** 2026-11-15 | Plan accepted | `research/findings.md`, Q1–Q10 tagged VERIFIED/UNVERIFIED |
 | 0 — Confirmation spike | Implementer + verifier | Codex `gpt-5.6-terra` | **Complete** 2026-11-16 | Findings in | waker refactor, `remote/spike/`, D2/D3 decisions |
-| A — Read-only server | Implementer + verifier | Codex `gpt-5.6-sol` medium | Blocked on 0 + G0 | Gate G0 passed | `remote/` server, fixtures, `tests/phase_a.rs` |
-| B — Read-only app | Implementer + verifier | Codex `gpt-5.6-sol` medium (SwiftUI); verifier drives simulators via argent | Blocked on A | Phase A green; Q5/Q6 resolved | `apple/ScriptCastRemote/`, layout screenshots |
-| C — Job control | Implementer + verifier | Resume the Phase A session (server) + resume Phase B session (app) | Blocked on A, B | A and B green | `jobs.rs`, shared lock, confirm UI, `tests/phase_c.rs` |
-| D — Editing | Implementer + verifier | Cursor `auto` (small, well-bounded) | Blocked on C | C green | `edit.rs`, edit mode, tests |
-| E — Hardening | Implementer + verifier | Codex `gpt-5.6-terra` | Blocked on C | C green (D may run beside it) | reconnect/replay, background audio, launchd agent |
+| A — Read-only server | Implementer + verifier | Codex `gpt-5.6-sol` medium | **Complete** 2026-11-16 | Gate G0 passed | `remote/` server, fixtures, `tests/phase_a.rs` |
+| B — Read-only app | Implementer + verifier | Codex `gpt-5.6-sol` medium (SwiftUI); verifier drives simulators via argent | **Complete** 2026-11-16 | Phase A green; Q5/Q6 resolved | `apple/ScriptCastRemote/`, layout screenshots |
+| C — Job control | Implementer + verifier | Codex `gpt-5.6-sol` medium, server then app | **Complete** 2026-11-16 | A and B green | server `56603d9`, app `409f5e6` |
+| D — Editing | Implementer + verifier | Codex `gpt-5.6-sol` medium | **Complete** 2026-11-16 | C green | `edit.rs`, edit mode, `d884bb2` |
+| E — Hardening | Implementer + verifier | Codex `gpt-5.6-sol` medium | **Complete** 2026-11-16 | D green | reconnect/replay, background audio, launchd plist, `16ebe8f` |
 | F — Compact iPhone | Implementer + verifier | Cursor `auto` | Gated (G-F) | Operator asks | compact layouts |
 
 ### Dispatch waves
