@@ -17,6 +17,7 @@ pub struct LoginPath {
     pub note: String,
 }
 static LOGIN: OnceLock<LoginPath> = OnceLock::new();
+
 pub fn login_path() -> OsString {
     LOGIN
         .get()
@@ -248,6 +249,23 @@ pub struct Skip {
 
 /// Flags the app passes to `command`. Empty means "take the first executable",
 /// which the resolution tests rely on.
+pub const COMMAND_NAMES: &[&str] = &[
+    "scriptcast",
+    "scriptcast-verify",
+    "scriptcast-word-timings",
+    "scriptcast-clip-transcribe",
+    "scriptcast-verify-ensemble",
+    "scriptcast-review",
+    "scriptcast-review-stats",
+    "scriptcast-repair",
+    "scriptcast-export",
+    "scriptcast-relayout",
+    "scriptcast-stitch",
+    "scriptcast-mix",
+    "scriptcast-turn-index",
+    "scriptcast-youtube",
+];
+
 pub fn required_flags(command: &str) -> &'static [&'static str] {
     match command {
         "scriptcast" => &["--progress-jsonl", "--resume", "--export-only"],

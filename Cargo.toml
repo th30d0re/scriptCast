@@ -2,7 +2,7 @@
 resolver = "2"
 members = ["stage-layout"]
 # Dev's crates are standalone packages with their own Cargo.lock.
-exclude = ["chunk", "fx", "media", "tone", "ui"]
+exclude = ["chunk", "fx", "media", "tone", "ui", "remote"]
 
 [profile.release]
 lto = "thin"
