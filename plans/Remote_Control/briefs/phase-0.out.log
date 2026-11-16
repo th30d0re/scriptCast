@@ -1,0 +1,12 @@
+Session log: /Users/emmanuel/Library/Mobile Documents/iCloud~md~obsidian/Documents/Root/AI Session Logs/workers/20261116T040803Z-codex-gpt-5.6-terra-remote-phase-0.md
+Registry: briefs/remote-control/builder live (1324533 reported tokens)
+Dispatched codex (gpt-5.6-terra). Session ID: 01a1e282-96ef-7032-9e73-4173645c646c
+Implemented the requested spike work and wrote the required [session log](/Users/emmanuel/Dev/Tools/scriptCast-w-remote-p0/.session-log.md).
+
+Status:
+- UI waker refactor complete; `cargo test --offline` passed in `ui/`.
+- Headless and transport spike implementations plus transport integration test added.
+- Minimal iOS SwiftUI project added; it needs one final `xcodebuild` re-run after the last Swift source correction.
+- [NOTES.md](/Users/emmanuel/Dev/Tools/scriptCast-w-remote-p0/remote/spike/NOTES.md) records commands, results, hinge API signatures, and current blockers.
+- Spike workspace test was still compiling at session end; its live output is in `remote/spike/logs/spike-test.log`.
+
