@@ -15,6 +15,13 @@ struct TurnTable: View {
                     }
                 }
                 .navigationTitle(episode.title)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { model.showsJobs = true } label: {
+                            Label("Jobs", systemImage: "hammer")
+                        }
+                    }
+                }
                 .safeAreaInset(edge: .bottom) { PlayerBar() }
                 .onKeyPress(.space) {
                     model.player.toggle()
@@ -42,6 +49,171 @@ struct TurnTable: View {
         )) {
             SelectedTurn()
         }
+        .sheet(isPresented: $model.showsJobs) {
+            JobsPanel()
+        }
+    }
+}
+
+private struct JobsPanel: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("New job") {
+                    Picker("Preset", selection: $model.selectedPreset) {
+                        ForEach(JobPreset.allCases) { preset in
+                            Text(preset.rawValue).tag(preset)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    Button("Plan job") {
+                        Task { await model.planSelectedJob() }
+                    }
+                    .disabled(model.isJobActionInFlight)
+                }
+
+                if let plan = model.jobPlan {
+                    ConfirmJob(plan: plan)
+                }
+
+                if let job = model.activeJob {
+                    JobSheet(job: job)
+                }
+
+                Section {
+                    Button {
+                        Task { await model.loadCheckpoints() }
+                    } label: {
+                        Label("Checkpoints", systemImage: "clock.arrow.circlepath")
+                    }
+                }
+
+                if !model.checkpoints.isEmpty {
+                    Section("Checkpoints") {
+                        ForEach(model.checkpoints) { checkpoint in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(checkpoint.checkpointID)
+                                    .font(.scriptCast(.headline, weight: .semibold))
+                                Text("\(checkpoint.preset) · \(checkpoint.files.count) files · \(checkpoint.bytes.byteCountLabel)")
+                                    .font(.scriptCast(.caption))
+                                    .foregroundStyle(.secondary)
+                                Button("Restore") {
+                                    Task { await model.planRestore(checkpoint) }
+                                }
+                                .disabled(model.isJobActionInFlight)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+
+                if let plan = model.restorePlan, let checkpoint = model.restoreCheckpoint {
+                    Section("Confirm restore") {
+                        LabeledContent("Plan", value: plan.planID)
+                        LabeledContent("Checkpoint", value: checkpoint.checkpointID)
+                        LabeledContent("Created", value: checkpoint.createdAt)
+                        if !checkpoint.files.isEmpty {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("Files")
+                                    .font(.scriptCast(.caption, weight: .semibold))
+                                ForEach(checkpoint.files, id: \.self) { file in
+                                    Text(file)
+                                }
+                            }
+                        }
+                        Button("Confirm restore", role: .destructive) {
+                            Task { await model.confirmRestore() }
+                        }
+                        .disabled(model.isJobActionInFlight)
+                    }
+                }
+            }
+            .navigationTitle("Jobs")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task { await model.refreshJobs() }
+        }
+    }
+}
+
+private struct ConfirmJob: View {
+    @EnvironmentObject private var model: AppModel
+    let plan: JobPlanBody
+
+    var body: some View {
+        Section("Confirm job") {
+            Text(plan.commandLine)
+                .font(.system(.body, design: .monospaced))
+                .textSelection(.enabled)
+            LabeledContent("Checkpoint", value: "\(plan.checkpointFiles) files · \(plan.checkpointBytes.byteCountLabel)")
+            if plan.synthesizes {
+                Label("This job synthesizes audio.", systemImage: "waveform")
+            }
+            if !plan.overwrites.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Overwrites")
+                        .font(.scriptCast(.caption, weight: .semibold))
+                    ForEach(plan.overwrites, id: \.self) { file in
+                        Text(file)
+                    }
+                }
+            }
+            Button("Confirm") {
+                Task { await model.confirmJob() }
+            }
+            .disabled(model.isJobActionInFlight)
+        }
+    }
+}
+
+private struct JobSheet: View {
+    @EnvironmentObject private var model: AppModel
+    let job: JobSummary
+
+    var body: some View {
+        Section("Current job") {
+            LabeledContent("Preset", value: job.preset)
+            LabeledContent("State", value: job.state)
+            if let progress = model.jobProgress {
+                LabeledContent("Progress") {
+                    Text(progress.event.turn.map { "\(progress.event.type) · turn \($0)" } ?? progress.event.type)
+                }
+            }
+            if !model.jobLines.isEmpty {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(model.jobLines) { line in
+                            Text(line.text)
+                                .foregroundStyle(line.stream == "stderr" ? .red : .primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .font(.system(.caption, design: .monospaced))
+                .frame(maxHeight: 220)
+                .textSelection(.enabled)
+            }
+            if job.state == "running" {
+                Button("Cancel", role: .destructive) {
+                    Task { await model.cancelJob() }
+                }
+            } else if let exit = model.jobExit {
+                Text(exit.canceled ? "Canceled" : "Exited with code \(exit.code.map(String.init) ?? "unknown")")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private extension Int {
+    var byteCountLabel: String {
+        ByteCountFormatter.string(fromByteCount: Int64(self), countStyle: .file)
     }
 }
 

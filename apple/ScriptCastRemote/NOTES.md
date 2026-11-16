@@ -22,3 +22,20 @@ with Xcode 27.2. Full output is in `logs/build.log`.
 - The fixture test target reads all JSON files directly from `../../../remote/protocol/fixtures`.
 - The fixture test bundle compiled successfully with `build-for-testing`; tests were not run.
 - No simulator was booted and no app was installed.
+
+# Phase C Notes
+
+** BUILD SUCCEEDED **
+
+The requested generic iOS Simulator build completed successfully. Full output is
+in `logs/phase-c-build.log`; the compile-only fixture-test build is in
+`logs/phase-c-test-build.log`.
+
+- Added Codable bodies for every Phase C request, reply, and event fixture.
+- The existing fixture test still enumerates and decodes every JSON file directly
+  from `remote/protocol/fixtures`; the fixtures were not copied.
+- The turn table now opens the Jobs sheet for planning, confirmation, live output,
+  progress, cancellation, checkpoint listing, and confirmed restore.
+- Successful cancel and restore commands are handled as no-reply operations, while
+  asynchronous `busy` and `stale_plan` errors still reach the existing banner.
+- No simulator was booted and no app was installed.
