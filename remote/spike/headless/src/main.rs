@@ -9,23 +9,9 @@ fn commands(project: &Path) -> Commands {
     // Matches App::refresh_commands (ui/src/jobs.rs) without UI-thread plumbing.
     let path = cli::login_path();
     let exe = env::current_exe().ok();
-    [
-        "scriptcast",
-        "scriptcast-verify",
-        "scriptcast-word-timings",
-        "scriptcast-clip-transcribe",
-        "scriptcast-verify-ensemble",
-        "scriptcast-review",
-        "scriptcast-review-stats",
-        "scriptcast-repair",
-        "scriptcast-export",
-        "scriptcast-relayout",
-        "scriptcast-stitch",
-        "scriptcast-mix",
-        "scriptcast-turn-index",
-        "scriptcast-youtube",
-    ]
-    .into_iter()
+    cli::COMMAND_NAMES
+    .iter()
+    .copied()
     .map(|name| {
         (
             name.into(),

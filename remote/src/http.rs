@@ -1,0 +1,111 @@
+use axum::{
+    Json, Router,
+    body::Body,
+    extract::{Extension, Path, Query, State, ws::WebSocketUpgrade},
+    http::{Request, StatusCode, header},
+    middleware,
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde_json::json;
+use std::{collections::HashMap, path::Path as FsPath};
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
+
+use crate::{AppState, identity, session};
+
+pub fn app(state: AppState) -> Router {
+    Router::new()
+        .route("/v1/health", get(health))
+        .route("/v1/ws", get(ws))
+        .route("/v1/episodes/{episode_id}/turns/{index}/audio", get(audio))
+        .route("/v1/episodes/{episode_id}/stills/{name}", get(still))
+        .layer(middleware::from_fn_with_state(state.clone(), identity::authorize))
+        .with_state(state)
+}
+
+async fn health(Extension(login): Extension<String>) -> Json<serde_json::Value> {
+    Json(json!({"ok": true, "login": login}))
+}
+
+async fn ws(State(state): State<AppState>, upgrade: WebSocketUpgrade) -> Response {
+    upgrade.on_upgrade(move |socket| session::run(socket, state))
+}
+
+async fn audio(
+    State(state): State<AppState>,
+    Path((episode_id, index)): Path<(String, usize)>,
+    Query(query): Query<HashMap<String, String>>,
+    request: Request<Body>,
+) -> Response {
+    if !valid_token(&state, query.get("t")) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(entry) = state.registry.get(&episode_id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(turn) = entry.episode.turns.iter().find(|turn| turn.index == index) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(path) = turn.wav_paths.first() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    serve_bounded_file(&entry.episode.dir, path, request, Some("audio/wav")).await
+}
+
+async fn still(
+    State(state): State<AppState>,
+    Path((episode_id, name)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    request: Request<Body>,
+) -> Response {
+    if !valid_token(&state, query.get("t")) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if name.is_empty() || name == "." || name.contains("..") || FsPath::new(&name).components().count() != 1 {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Some(entry) = state.registry.get(&episode_id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let stills = entry.episode.dir.join("stills");
+    let path = stills.join(name);
+    serve_bounded_file(&stills, &path, request, None).await
+}
+
+fn valid_token(state: &AppState, token: Option<&String>) -> bool {
+    token.is_some_and(|token| state.tokens.contains(token))
+}
+
+async fn serve_bounded_file(
+    boundary: &FsPath,
+    path: &FsPath,
+    request: Request<Body>,
+    content_type: Option<&'static str>,
+) -> Response {
+    let Ok(boundary) = std::fs::canonicalize(boundary) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(path) = std::fs::canonicalize(path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !path.starts_with(boundary) || !path.is_file() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let mut response = match ServeFile::new(path).oneshot(request).await {
+        Ok(response) => response.map(Body::new),
+        Err(error) => {
+            eprintln!("file response failed: {error}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    response.headers_mut().insert(header::ACCEPT_RANGES, header::HeaderValue::from_static("bytes"));
+    if let Some(content_type) = content_type {
+        response.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static(content_type));
+    }
+    response
+}
+
+pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
+    axum::serve(listener, app(state)).await
+}

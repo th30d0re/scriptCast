@@ -443,23 +443,9 @@ impl Browser {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let mut skipped = Vec::new();
-            let commands = [
-                "scriptcast",
-                "scriptcast-verify",
-                "scriptcast-word-timings",
-                "scriptcast-clip-transcribe",
-                "scriptcast-verify-ensemble",
-                "scriptcast-review",
-                "scriptcast-review-stats",
-                "scriptcast-repair",
-                "scriptcast-export",
-                "scriptcast-relayout",
-                "scriptcast-stitch",
-                "scriptcast-mix",
-                "scriptcast-turn-index",
-                "scriptcast-youtube",
-            ]
-            .into_iter()
+            let commands = crate::cli::COMMAND_NAMES
+            .iter()
+            .copied()
             .map(|name| {
                 let flags = crate::cli::required_flags(name);
                 match crate::cli::resolve_with_flags(
