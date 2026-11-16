@@ -1,6 +1,14 @@
 import Foundation
 import Network
 
+enum RemoteEvent: Sendable {
+    case jobLine(JobLineBody)
+    case jobProgress(JobProgressBody)
+    case jobExited(JobExitedBody)
+    case episodeChanged(EpisodeChangedBody)
+    case error(ErrorBody)
+}
+
 actor RemoteClient {
     enum ConnectionState: Sendable, Equatable {
         case disconnected
@@ -30,7 +38,9 @@ actor RemoteClient {
     static let defaultEndpoint = "wss://host.ts.net/v1/ws"
 
     nonisolated let states: AsyncStream<ConnectionState>
+    nonisolated let events: AsyncStream<RemoteEvent>
     private let stateContinuation: AsyncStream<ConnectionState>.Continuation
+    private let eventContinuation: AsyncStream<RemoteEvent>.Continuation
     private var connection: NWConnection?
     private var pending: [Int: CheckedContinuation<Data, Error>] = [:]
     private var readyContinuation: CheckedContinuation<Void, Error>?
@@ -43,11 +53,15 @@ actor RemoteClient {
         let pair = AsyncStream<ConnectionState>.makeStream(bufferingPolicy: .bufferingNewest(1))
         states = pair.stream
         stateContinuation = pair.continuation
+        let eventPair = AsyncStream<RemoteEvent>.makeStream(bufferingPolicy: .bufferingNewest(500))
+        events = eventPair.stream
+        eventContinuation = eventPair.continuation
         stateContinuation.yield(.disconnected)
     }
 
     deinit {
         stateContinuation.finish()
+        eventContinuation.finish()
     }
 
     func connect(endpoint endpointString: String, appVersion: String, device: String) async throws -> WelcomeBody {
@@ -128,6 +142,59 @@ actor RemoteClient {
         return response.body
     }
 
+    func planJob(episodeID: String, preset: String, turns: [Int] = []) async throws -> JobPlanBody {
+        let response: Envelope<JobPlanBody> = try await request(
+            type: "plan_job",
+            body: PlanJobBody(episodeID: episodeID, preset: preset, turns: turns),
+            expecting: "job_plan"
+        )
+        return response.body
+    }
+
+    func startJob(planID: String) async throws -> JobStartedBody {
+        let response: Envelope<JobStartedBody> = try await request(
+            type: "start_job",
+            body: StartJobBody(planID: planID),
+            expecting: "job_started"
+        )
+        return response.body
+    }
+
+    func cancelJob(jobID: String) async throws {
+        try await sendOnly(type: "cancel_job", body: CancelJobBody(jobID: jobID))
+    }
+
+    func listJobs() async throws -> [JobSummary] {
+        let response: Envelope<JobsBody> = try await request(
+            type: "list_jobs",
+            body: ListJobsBody(),
+            expecting: "jobs"
+        )
+        return response.body.jobs
+    }
+
+    func listCheckpoints(episodeID: String) async throws -> [Checkpoint] {
+        let response: Envelope<CheckpointsBody> = try await request(
+            type: "list_checkpoints",
+            body: ListCheckpointsBody(episodeID: episodeID),
+            expecting: "checkpoints"
+        )
+        return response.body.checkpoints
+    }
+
+    func planRestore(episodeID: String, checkpointID: String) async throws -> RestorePlanBody {
+        let response: Envelope<RestorePlanBody> = try await request(
+            type: "plan_restore",
+            body: PlanRestoreBody(episodeID: episodeID, checkpointID: checkpointID),
+            expecting: "restore_plan"
+        )
+        return response.body
+    }
+
+    func restoreCheckpoint(planID: String) async throws {
+        try await sendOnly(type: "restore_checkpoint", body: RestoreCheckpointBody(planID: planID))
+    }
+
     func audioURL(episodeID: String, turnIndex: Int) -> URL? {
         guard let endpoint, let audioToken else { return nil }
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
@@ -178,6 +245,21 @@ actor RemoteClient {
         return try JSONDecoder().decode(Envelope<ResponseBody>.self, from: data)
     }
 
+    private func sendOnly<Body: Codable & Sendable>(type: String, body: Body) async throws {
+        guard let connection else { throw ClientError.notConnected }
+        let id = nextID
+        nextID += 1
+        let encoded = try JSONEncoder().encode(Envelope(messageType: type, id: id, body: body))
+        let metadata = NWProtocolWebSocket.Metadata(opcode: .text)
+        let context = NWConnection.ContentContext(identifier: "message-\(id)", metadata: [metadata])
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            connection.send(content: encoded, contentContext: context, isComplete: true, completion: .contentProcessed { error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            })
+        }
+    }
+
     private func waitUntilReady() async throws {
         switch currentState {
         case .connected:
@@ -209,10 +291,36 @@ actor RemoteClient {
     }
 
     private func handleIncoming(_ data: Data) {
-        guard let header = try? JSONDecoder().decode(MessageHeader.self, from: data),
-              let id = header.id,
-              let continuation = pending.removeValue(forKey: id) else { return }
-        continuation.resume(returning: data)
+        guard let header = try? JSONDecoder().decode(MessageHeader.self, from: data) else { return }
+        if let id = header.id, let continuation = pending.removeValue(forKey: id) {
+            continuation.resume(returning: data)
+            return
+        }
+        let decoder = JSONDecoder()
+        switch header.messageType {
+        case "job_line":
+            if let value = try? decoder.decode(Envelope<JobLineBody>.self, from: data) {
+                eventContinuation.yield(.jobLine(value.body))
+            }
+        case "job_progress":
+            if let value = try? decoder.decode(Envelope<JobProgressBody>.self, from: data) {
+                eventContinuation.yield(.jobProgress(value.body))
+            }
+        case "job_exited":
+            if let value = try? decoder.decode(Envelope<JobExitedBody>.self, from: data) {
+                eventContinuation.yield(.jobExited(value.body))
+            }
+        case "episode_changed":
+            if let value = try? decoder.decode(Envelope<EpisodeChangedBody>.self, from: data) {
+                eventContinuation.yield(.episodeChanged(value.body))
+            }
+        case "error":
+            if let value = try? decoder.decode(Envelope<ErrorBody>.self, from: data) {
+                eventContinuation.yield(.error(value.body))
+            }
+        default:
+            break
+        }
     }
 
     private func handleConnectionState(_ state: NWConnection.State, from source: NWConnection) {

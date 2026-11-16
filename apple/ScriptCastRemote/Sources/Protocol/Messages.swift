@@ -192,6 +192,182 @@ struct ErrorBody: Codable, Sendable {
     let message: String
 }
 
+struct PlanJobBody: Codable, Sendable {
+    let episodeID: String
+    let preset: String
+    let turns: [Int]
+
+    enum CodingKeys: String, CodingKey {
+        case episodeID = "episode_id"
+        case preset
+        case turns
+    }
+}
+
+struct JobPlanBody: Codable, Sendable {
+    let planID: String
+    let expiresInS: Int
+    let commandLine: String
+    let synthesizes: Bool
+    let overwrites: [String]
+    let checkpointFiles: Int
+    let checkpointBytes: Int
+
+    enum CodingKeys: String, CodingKey {
+        case planID = "plan_id"
+        case expiresInS = "expires_in_s"
+        case commandLine = "command_line"
+        case synthesizes
+        case overwrites
+        case checkpointFiles = "checkpoint_files"
+        case checkpointBytes = "checkpoint_bytes"
+    }
+}
+
+struct StartJobBody: Codable, Sendable {
+    let planID: String
+
+    enum CodingKeys: String, CodingKey { case planID = "plan_id" }
+}
+
+struct JobStartedBody: Codable, Sendable {
+    let jobID: String
+    let episodeID: String
+    let preset: String
+
+    enum CodingKeys: String, CodingKey {
+        case jobID = "job_id"
+        case episodeID = "episode_id"
+        case preset
+    }
+}
+
+struct JobLineBody: Codable, Sendable, Identifiable {
+    let jobID: String
+    let stream: String
+    let text: String
+    var id: UUID = UUID()
+
+    enum CodingKeys: String, CodingKey {
+        case jobID = "job_id"
+        case stream
+        case text
+    }
+}
+
+struct JobProgressEvent: Codable, Sendable {
+    let type: String
+    let turn: Int?
+}
+
+struct JobProgressBody: Codable, Sendable {
+    let jobID: String
+    let event: JobProgressEvent
+
+    enum CodingKeys: String, CodingKey {
+        case jobID = "job_id"
+        case event
+    }
+}
+
+struct JobExitedBody: Codable, Sendable {
+    let jobID: String
+    let code: Int?
+    let canceled: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case jobID = "job_id"
+        case code
+        case canceled
+    }
+}
+
+struct CancelJobBody: Codable, Sendable {
+    let jobID: String
+
+    enum CodingKeys: String, CodingKey { case jobID = "job_id" }
+}
+
+struct ListJobsBody: Codable, Sendable {}
+
+struct JobSummary: Codable, Sendable, Identifiable {
+    let jobID: String
+    let episodeID: String
+    let preset: String
+    let state: String
+    var id: String { jobID }
+
+    enum CodingKeys: String, CodingKey {
+        case jobID = "job_id"
+        case episodeID = "episode_id"
+        case preset
+        case state
+    }
+}
+
+struct JobsBody: Codable, Sendable {
+    let jobs: [JobSummary]
+}
+
+struct EpisodeChangedBody: Codable, Sendable {
+    let episodeID: String
+
+    enum CodingKeys: String, CodingKey { case episodeID = "episode_id" }
+}
+
+struct ListCheckpointsBody: Codable, Sendable {
+    let episodeID: String
+
+    enum CodingKeys: String, CodingKey { case episodeID = "episode_id" }
+}
+
+struct Checkpoint: Codable, Sendable, Identifiable, Hashable {
+    let checkpointID: String
+    let version: Int
+    let createdAt: String
+    let preset: String
+    let turns: [Int]
+    let files: [String]
+    let bytes: Int
+    var id: String { checkpointID }
+
+    enum CodingKeys: String, CodingKey {
+        case checkpointID = "checkpoint_id"
+        case version
+        case createdAt = "created_at"
+        case preset
+        case turns
+        case files
+        case bytes
+    }
+}
+
+struct CheckpointsBody: Codable, Sendable {
+    let checkpoints: [Checkpoint]
+}
+
+struct PlanRestoreBody: Codable, Sendable {
+    let episodeID: String
+    let checkpointID: String
+
+    enum CodingKeys: String, CodingKey {
+        case episodeID = "episode_id"
+        case checkpointID = "checkpoint_id"
+    }
+}
+
+struct RestorePlanBody: Codable, Sendable {
+    let planID: String
+
+    enum CodingKeys: String, CodingKey { case planID = "plan_id" }
+}
+
+struct RestoreCheckpointBody: Codable, Sendable {
+    let planID: String
+
+    enum CodingKeys: String, CodingKey { case planID = "plan_id" }
+}
+
 struct MessageHeader: Decodable, Sendable {
     let messageType: String
     let id: Int?
