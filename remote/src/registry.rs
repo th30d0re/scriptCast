@@ -160,7 +160,10 @@ fn walk_project(
 
 fn episode_id(dir: &Path) -> String {
     let digest = Sha256::digest(dir.as_os_str().as_encoded_bytes());
-    digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+    digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 pub fn verification_name(state: VerificationState) -> crate::protocol::Verification {

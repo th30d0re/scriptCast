@@ -34,12 +34,25 @@ pub struct RouterRequest {
 }
 
 impl RouterRequest {
-    pub fn selection(id: u64, context: &SelectionContext, episode: Option<PathBuf>, submitted_at: String) -> Self {
-        Self { id, text: serde_json::to_string(context).unwrap_or_default(), source: Source::Selection, episode, submitted_at }
+    pub fn selection(
+        id: u64,
+        context: &SelectionContext,
+        episode: Option<PathBuf>,
+        submitted_at: String,
+    ) -> Self {
+        Self {
+            id,
+            text: serde_json::to_string(context).unwrap_or_default(),
+            source: Source::Selection,
+            episode,
+            submitted_at,
+        }
     }
 
     pub fn selection_context(&self) -> Option<SelectionContext> {
-        (self.source == Source::Selection).then(|| serde_json::from_str(&self.text).ok()).flatten()
+        (self.source == Source::Selection)
+            .then(|| serde_json::from_str(&self.text).ok())
+            .flatten()
     }
 }
 

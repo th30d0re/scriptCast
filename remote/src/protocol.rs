@@ -127,6 +127,51 @@ pub enum ErrorCode {
     Incompatible,
     Invalid,
     Internal,
+    StalePlan,
+    Busy,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanJobBody {
+    pub episode_id: String,
+    pub preset: String,
+    #[serde(default)]
+    pub turns: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct JobPlanBody {
+    pub plan_id: String,
+    pub expires_in_s: u64,
+    pub command_line: String,
+    pub synthesizes: bool,
+    pub overwrites: Vec<String>,
+    pub checkpoint_files: usize,
+    pub checkpoint_bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StartJobBody {
+    pub plan_id: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CancelJobBody {
+    pub job_id: String,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ListJobsBody {}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ListCheckpointsBody {
+    pub episode_id: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanRestoreBody {
+    pub episode_id: String,
+    pub checkpoint_id: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RestoreCheckpointBody {
+    pub plan_id: String,
 }
 
 #[cfg(test)]
@@ -145,9 +190,15 @@ mod tests {
         paths.sort();
         assert!(!paths.is_empty());
         for path in paths {
-            let value: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let value: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
             let envelope: Envelope = serde_json::from_value(value.clone()).unwrap();
-            assert_eq!(serde_json::to_value(envelope).unwrap(), value, "{}", path.display());
+            assert_eq!(
+                serde_json::to_value(envelope).unwrap(),
+                value,
+                "{}",
+                path.display()
+            );
         }
     }
 }

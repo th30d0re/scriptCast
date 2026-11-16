@@ -822,6 +822,13 @@ impl Browser {
         commands: Vec<CommandPlan>,
         pipeline: Option<Pipeline>,
     ) {
+        let episode_lock = match crate::episode_lock::try_lock(dir) {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.job_error(error);
+                return;
+            }
+        };
         #[cfg(test)]
         let result = detached::launch_with_executable(
             &std::env::current_exe()
@@ -844,6 +851,7 @@ impl Browser {
                 let mut active = Active::new(path, record);
                 active.prefix_log = self.jobs.log.clone();
                 self.jobs.durable = Some(active);
+                self.jobs.episode_lock = Some(episode_lock);
                 self.jobs.state = JobState::Running;
                 self.jobs.started = Some(Instant::now());
                 self.jobs.notice = None;
@@ -1166,6 +1174,7 @@ impl Browser {
             }
         }
         if finish && let Some(active) = self.jobs.durable.take() {
+            self.jobs.episode_lock = None;
             self.phase.live_load = None;
             self.open(active.record.episode, ctx);
         }

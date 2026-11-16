@@ -1,0 +1,1 @@
+{"type":"job_plan","id":20,"body":{"plan_id":"plan-1","expires_in_s":120,"command_line":"scriptcast-turn-index episode","synthesizes":false,"overwrites":["episode_manifest.json"],"checkpoint_files":1,"checkpoint_bytes":100}}

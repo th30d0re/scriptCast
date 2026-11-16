@@ -18,7 +18,8 @@ impl Config {
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|error| format!("{}: {error}", path.display()))?;
-        let mut config: Self = toml::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut config: Self =
+            toml::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
         config.validate()?;
         config.project_roots = config
             .project_roots
@@ -32,14 +33,19 @@ impl Config {
         if self.owner_login.trim().is_empty() {
             return Err("owner_login is required".into());
         }
-        if self.project_roots.is_empty() || self.project_roots.iter().any(|root| root.trim().is_empty()) {
+        if self.project_roots.is_empty()
+            || self.project_roots.iter().any(|root| root.trim().is_empty())
+        {
             return Err("project_roots is required and must be non-empty".into());
         }
         Ok(())
     }
 
     pub fn expanded_roots(&self) -> Vec<PathBuf> {
-        self.project_roots.iter().map(|root| expand_tilde(root)).collect()
+        self.project_roots
+            .iter()
+            .map(|root| expand_tilde(root))
+            .collect()
     }
 }
 
@@ -62,9 +68,13 @@ mod tests {
 
     #[test]
     fn required_fields_are_named() {
-        let owner = toml::from_str::<Config>("port=1\nproject_roots=['x']").unwrap_err().to_string();
+        let owner = toml::from_str::<Config>("port=1\nproject_roots=['x']")
+            .unwrap_err()
+            .to_string();
         assert!(owner.contains("owner_login"));
-        let roots = toml::from_str::<Config>("port=1\nowner_login='x'").unwrap_err().to_string();
+        let roots = toml::from_str::<Config>("port=1\nowner_login='x'")
+            .unwrap_err()
+            .to_string();
         assert!(roots.contains("project_roots"));
     }
 }
