@@ -802,7 +802,10 @@ impl Browser {
         ));
         match self
             .new_spec(Some(&path), false)
-            .and_then(|spec| Job::start(&spec, ctx.clone()))
+            .and_then(|spec| Job::start(&spec, std::sync::Arc::new({
+                let ctx = ctx.clone();
+                move || ctx.request_repaint()
+            })))
         {
             Ok(job) => {
                 self.phase.dry_job = Some(job);

@@ -9,6 +9,10 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+
+fn noop_waker() -> Waker {
+    std::sync::Arc::new(|| {})
+}
 fn commands() -> Commands {
     [
         "scriptcast",
@@ -185,7 +189,7 @@ fn process_spec(program: &str, args: Vec<OsString>) -> (Scratch, JobSpec) {
 #[test]
 fn echo_streams_before_exit_and_sleep_cancels() {
     let (_tmp, s) = process_spec("/bin/echo", vec!["streamed".into()]);
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     assert!(matches!(
         job.receiver.recv_timeout(Duration::from_secs(2)).unwrap(),
         JobEvent::Line(Stream::Stdout, s) if s == "streamed"
@@ -195,7 +199,7 @@ fn echo_streams_before_exit_and_sleep_cancels() {
         JobEvent::Exited(Some(0))
     ));
     let (_tmp, s) = process_spec("/bin/sleep", vec!["10".into()]);
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     let start = Instant::now();
     job.cancel();
     assert!(matches!(
@@ -213,7 +217,7 @@ fn stdin_is_null_environment_is_injected_and_stderr_drains() {
             "read value; test $? -ne 0 || exit 3; printf '%s\\n' \"$PATH\"; printf 'last error\\n' >&2".into(),
         ],
     );
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     let mut lines = vec![];
     loop {
         match job.receiver.recv_timeout(Duration::from_secs(2)).unwrap() {
@@ -294,7 +298,7 @@ fn inherited_pipes_cannot_hold_exit_or_leave_readers_running() {
         ],
     );
     let start = Instant::now();
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     let mut lines = vec![];
     loop {
         match job.receiver.recv_timeout(Duration::from_secs(1)).unwrap() {
@@ -323,7 +327,7 @@ fn all_buffered_lines_and_unterminated_tail_precede_exit() {
             "i=0; while [ $i -lt 2000 ]; do echo $i; i=$((i+1)); done; printf final >&2".into(),
         ],
     );
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     let mut stdout = vec![];
     let mut stderr = vec![];
     loop {

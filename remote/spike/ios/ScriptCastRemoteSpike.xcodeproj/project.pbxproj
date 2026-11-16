@@ -1,0 +1,18 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 77; objects = {
+AA000001 /* Project */ = { isa = PBXProject; attributes = { LastSwiftUpdateCheck = 1600; }; buildConfigurationList = AA000002; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = AA000003; productRefGroup = AA000004; projectDirPath = ""; projectRoot = ""; targets = (AA000005,); };
+AA000002 = { isa = XCConfigurationList; buildConfigurations = (AA000006, AA000007,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+AA000003 = { isa = PBXGroup; children = (AA000008, AA000004,); sourceTree = "<group>"; };
+AA000004 = { isa = PBXGroup; children = (AA000009,); name = Products; sourceTree = "<group>"; };
+AA000008 = { isa = PBXGroup; children = (AA000010, AA000011,); path = ScriptCastRemoteSpike; sourceTree = "<group>"; };
+AA000009 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = ScriptCastRemoteSpike.app; sourceTree = BUILT_PRODUCTS_DIR; };
+AA000010 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptCastRemoteSpikeApp.swift; sourceTree = "<group>"; };
+AA000011 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+AA000005 = { isa = PBXNativeTarget; buildConfigurationList = AA000012; buildPhases = (AA000013,); buildRules = (); dependencies = (); name = ScriptCastRemoteSpike; productName = ScriptCastRemoteSpike; productReference = AA000009; productType = "com.apple.product-type.application"; };
+AA000012 = { isa = XCConfigurationList; buildConfigurations = (AA000014, AA000015,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+AA000013 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA000016,); runOnlyForDeploymentPostprocessing = 0; };
+AA000016 = { isa = PBXBuildFile; fileRef = AA000010; };
+AA000006 = { isa = XCBuildConfiguration; buildSettings = { }; name = Debug; }; AA000007 = { isa = XCBuildConfiguration; buildSettings = { }; name = Release; };
+AA000014 = { isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = ""; CLANG_ENABLE_MODULES = YES; CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = ScriptCastRemoteSpike/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = com.scriptcast.remote.spike; PRODUCT_NAME = ScriptCastRemoteSpike; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+AA000015 = { isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = ""; CLANG_ENABLE_MODULES = YES; CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = ScriptCastRemoteSpike/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = com.scriptcast.remote.spike; PRODUCT_NAME = ScriptCastRemoteSpike; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+}; rootObject = AA000001; }

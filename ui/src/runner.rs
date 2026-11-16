@@ -3,7 +3,6 @@ use crate::{
     cli::{self, Resolved},
     episode::Episode,
 };
-use eframe::egui;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -144,6 +143,8 @@ impl Preset {
     }
 }
 pub type Commands = BTreeMap<String, Result<Resolved, String>>;
+/// Callback used to notify an embedding UI (or other consumer) about job output.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 pub struct Discovery {
     pub commands: Commands,
     pub skipped: Vec<crate::cli::Skip>,
@@ -485,7 +486,7 @@ pub struct Job {
     child: Arc<Mutex<Option<Child>>>,
 }
 impl Job {
-    pub fn start(spec: &JobSpec, ctx: egui::Context) -> Result<Self, String> {
+    pub fn start(spec: &JobSpec, waker: Waker) -> Result<Self, String> {
         let mut command = std::process::Command::new(&spec.program);
         command
             .args(&spec.args)
@@ -517,14 +518,14 @@ impl Job {
             stdout,
             Stream::Stdout,
             tx.clone(),
-            ctx.clone(),
+            waker.clone(),
             exited.clone(),
         );
         let b = read_pipe(
             stderr,
             Stream::Stderr,
             tx.clone(),
-            ctx.clone(),
+            waker.clone(),
             exited.clone(),
         );
         std::thread::spawn(move || {
@@ -549,7 +550,7 @@ impl Job {
             let _ = b.join();
             worker.lock().unwrap().take();
             let _ = tx.send(JobEvent::Exited(code));
-            ctx.request_repaint();
+            waker();
         });
         Ok(Self { receiver, child })
     }
@@ -564,7 +565,7 @@ fn read_pipe(
     mut pipe: impl Read + std::os::fd::AsRawFd + Send + 'static,
     stream: Stream,
     tx: mpsc::Sender<JobEvent>,
-    ctx: egui::Context,
+    waker: Waker,
     exited: Arc<AtomicBool>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
@@ -598,7 +599,7 @@ fn read_pipe(
                             .trim_end_matches(['\r', '\n'])
                             .to_owned();
                         let _ = tx.send(JobEvent::Line(stream, line));
-                        ctx.request_repaint();
+                        waker();
                     }
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
