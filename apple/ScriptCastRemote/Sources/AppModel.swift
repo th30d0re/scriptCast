@@ -49,6 +49,16 @@ final class AppModel: ObservableObject {
             for await state in states {
                 guard let self else { return }
                 self.connectionState = state
+                if case .failed(let message) = state {
+                    self.errorMessage = message
+                } else if case .connected = state,
+                          let message = self.errorMessage,
+                          message == "Reconnecting"
+                            || message == "Mac unreachable"
+                            || message == "Not your tailnet login"
+                            || message.hasPrefix("Server supports protocol") {
+                    self.errorMessage = nil
+                }
             }
         }
         eventTask = Task { [weak self, events = client.events] in
@@ -287,6 +297,18 @@ final class AppModel: ObservableObject {
             if changed.episodeID == selectedEpisodeID {
                 await loadEpisode(changed.episodeID)
                 await loadCheckpoints()
+            }
+        case .replayGap(let gap):
+            episodes = gap.snapshot.episodes
+            jobLines = []
+            jobProgress = nil
+            jobExit = nil
+            let episodeID = selectedEpisodeID
+            activeJob = gap.snapshot.jobs.first {
+                $0.state == "running" && (episodeID == nil || $0.episodeID == episodeID)
+            }
+            if let episodeID {
+                await loadEpisode(episodeID)
             }
         case .error(let error):
             errorMessage = "\(error.message) (\(error.code))"

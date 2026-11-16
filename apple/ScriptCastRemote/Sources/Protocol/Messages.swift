@@ -51,6 +51,25 @@ struct WelcomeBody: Codable, Sendable {
     }
 }
 
+struct ResumeBody: Codable, Sendable {
+    let sessionID: String
+    let lastSeq: Int
+
+    enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id"
+        case lastSeq = "last_seq"
+    }
+}
+
+struct ReplaySnapshot: Codable, Sendable {
+    let jobs: [JobSummary]
+    let episodes: [EpisodeSummary]
+}
+
+struct ReplayGapBody: Codable, Sendable {
+    let snapshot: ReplaySnapshot
+}
+
 struct ListEpisodesBody: Codable, Sendable {}
 
 struct VerificationCounts: Codable, Sendable, Hashable {

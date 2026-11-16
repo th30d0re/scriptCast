@@ -1,5 +1,5 @@
 use axum::extract::ws::{Message, WebSocket};
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
@@ -9,6 +9,7 @@ use std::{
     },
     time::{SystemTime, UNIX_EPOCH},
 };
+use tokio::sync::mpsc;
 
 use crate::{
     AppState,
@@ -16,8 +17,8 @@ use crate::{
     protocol::{
         CancelJobBody, EditTurnBody, Envelope, EpisodeBody, EpisodeSummary, EpisodesBody,
         ErrorBody, ErrorCode, GetTurnTextBody, HelloBody, IncompatibleBody, PROTOCOL, PlanJobBody,
-        PlanRestoreBody, RestoreCheckpointBody, SpeakerBody, StartJobBody, TurnBody, TurnPageBody,
-        TurnsBody, WelcomeBody,
+        PlanRestoreBody, RestoreCheckpointBody, ResumeBody, SpeakerBody, StartJobBody, TurnBody,
+        TurnPageBody, TurnsBody, WelcomeBody,
     },
     registry::{verification_counts, verification_name},
 };
@@ -37,52 +38,123 @@ impl TokenStore {
     }
 }
 
+#[derive(Clone, Default)]
+pub struct SessionStore(Arc<Mutex<HashSet<String>>>);
+
+impl SessionStore {
+    pub fn insert(&self, session_id: String) {
+        self.0
+            .lock()
+            .expect("session lock poisoned")
+            .insert(session_id);
+    }
+
+    pub fn contains(&self, session_id: &str) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|sessions| sessions.contains(session_id))
+    }
+}
+
 #[derive(Default)]
 struct Session {
     session_id: Option<String>,
     audio_token: Option<String>,
+    last_delivered_seq: u64,
 }
 
-pub async fn run(mut socket: WebSocket, state: AppState) {
+pub async fn run(socket: WebSocket, state: AppState) {
+    let (mut sink, mut stream) = socket.split();
+    // Writes run apart from reads. A client that has not yet drained a job
+    // line must still be able to send cancel; sharing one task deadlocks
+    // those two directions.
+    let (outbound, mut outbound_rx) = mpsc::channel::<Message>(256);
+    let writer = tokio::spawn(async move {
+        while let Some(message) = outbound_rx.recv().await {
+            if sink.send(message).await.is_err() {
+                break;
+            }
+        }
+    });
+
     let mut session = Session::default();
-    let mut events = state.control.subscribe();
+    // Subscribe only after hello. Subscribing at upgrade consumes events the
+    // socket cannot deliver yet, and those lines never reach a later resume.
+    let mut events: Option<tokio::sync::broadcast::Receiver<Envelope>> = None;
     loop {
+        let event = async {
+            match events.as_mut() {
+                Some(events) => events.recv().await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
-            incoming = socket.next() => {
+            biased;
+            incoming = stream.next() => {
                 let Some(Ok(message)) = incoming else { break };
                 match message {
                     Message::Text(text) => {
-                        let reply = match serde_json::from_str::<Envelope>(text.as_str()) {
-                            Ok(request) => handle(request, &state, &mut session),
-                            Err(_) => Some(Envelope::reply(
+                        let replies = match serde_json::from_str::<Envelope>(text.as_str()) {
+                            Ok(request) if request.kind == "resume" => {
+                                handle_resume(request, &state, &mut session)
+                            }
+                            Ok(request) => handle(request, &state, &mut session).into_iter().collect(),
+                            Err(_) => vec![Envelope::reply(
                                 "error", None,
                                 ErrorBody { code: ErrorCode::Invalid, message: "invalid envelope".into() },
-                            )),
+                            )],
                         };
-                        if let Some(reply) = reply {
-                            let Ok(json) = serde_json::to_string(&reply) else { break };
-                            if socket.send(Message::Text(json.into())).await.is_err() { break; }
+                        if !enqueue_envelopes(&outbound, replies).await { break; }
+                        if session.session_id.is_some() && events.is_none() {
+                            events = Some(state.control.subscribe());
                         }
                     }
                     Message::Ping(bytes) => {
-                        if socket.send(Message::Pong(bytes)).await.is_err() { break; }
+                        if outbound.send(Message::Pong(bytes)).await.is_err() { break; }
                     }
                     Message::Close(_) => break,
                     _ => {}
                 }
             }
-            event = events.recv() => {
+            event = event => {
                 match event {
                     Ok(event) => {
-                        let Ok(json) = serde_json::to_string(&event) else { break };
-                        if socket.send(Message::Text(json.into())).await.is_err() { break; }
+                        let Some(seq) = event.seq else { continue };
+                        if session.session_id.is_none() || seq <= session.last_delivered_seq {
+                            continue;
+                        }
+                        if !enqueue_envelopes(&outbound, vec![event]).await { break; }
+                        session.last_delivered_seq = seq;
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        // A fast job can overflow the live channel. Refill from
+                        // the ring so the socket does not keep a hole that
+                        // only a later resume would repair.
+                        let last_seq = session.last_delivered_seq;
+                        if let Err(()) = send_replay(&outbound, &state, &mut session, last_seq).await
+                        {
+                            break;
+                        }
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
         }
     }
+    drop(outbound);
+    let _ = writer.await;
+}
+
+async fn enqueue_envelopes(outbound: &mpsc::Sender<Message>, replies: Vec<Envelope>) -> bool {
+    for reply in replies {
+        let Ok(json) = serde_json::to_string(&reply) else {
+            return false;
+        };
+        if outbound.send(Message::Text(json.into())).await.is_err() {
+            return false;
+        }
+    }
+    true
 }
 
 fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<Envelope> {
@@ -105,6 +177,7 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<
             let session_id = unique("session");
             let audio_token = unique("audio");
             state.tokens.insert(audio_token.clone());
+            state.sessions.insert(session_id.clone());
             session.session_id = Some(session_id.clone());
             session.audio_token = Some(audio_token.clone());
             Envelope::reply(
@@ -323,6 +396,90 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<
         _ => error(id, ErrorCode::Invalid, "unknown message type"),
     };
     Some(reply)
+}
+
+async fn send_replay(
+    outbound: &mpsc::Sender<Message>,
+    state: &AppState,
+    session: &mut Session,
+    last_seq: u64,
+) -> Result<(), ()> {
+    let replies = match state.control.replay_after(last_seq) {
+        crate::control::Replay::Events(events) => events,
+        crate::control::Replay::Gap => {
+            session.last_delivered_seq = state.control.latest_seq();
+            vec![replay_gap(None, state)]
+        }
+    };
+    let mut fresh = Vec::new();
+    for reply in replies {
+        if let Some(seq) = reply.seq {
+            if seq <= session.last_delivered_seq {
+                continue;
+            }
+            session.last_delivered_seq = seq;
+        }
+        fresh.push(reply);
+    }
+    if enqueue_envelopes(outbound, fresh).await {
+        Ok(())
+    } else {
+        Err(())
+    }
+}
+
+fn handle_resume(request: Envelope, state: &AppState, session: &mut Session) -> Vec<Envelope> {
+    let id = request.id;
+    if session.session_id.is_none() {
+        return vec![error(id, ErrorCode::Invalid, "hello required")];
+    }
+    let Ok(body) = serde_json::from_value::<ResumeBody>(request.body) else {
+        return vec![error(id, ErrorCode::Invalid, "invalid resume")];
+    };
+    if !state.sessions.contains(&body.session_id) {
+        session.last_delivered_seq = state.control.latest_seq();
+        return vec![replay_gap(id, state)];
+    }
+    match state.control.replay_after(body.last_seq) {
+        crate::control::Replay::Events(events) => {
+            session.last_delivered_seq = events
+                .last()
+                .and_then(|event| event.seq)
+                .unwrap_or(body.last_seq);
+            events
+        }
+        crate::control::Replay::Gap => {
+            session.last_delivered_seq = state.control.latest_seq();
+            vec![replay_gap(id, state)]
+        }
+    }
+}
+
+fn replay_gap(id: Option<u64>, state: &AppState) -> Envelope {
+    let jobs = state.control.list_jobs(None).body["jobs"].clone();
+    let _ = state.registry.rebuild();
+    let episodes = episode_summaries(state);
+    Envelope::reply(
+        "replay_gap",
+        id,
+        serde_json::json!({"snapshot": {"jobs": jobs, "episodes": episodes}}),
+    )
+}
+
+fn episode_summaries(state: &AppState) -> Vec<EpisodeSummary> {
+    state
+        .registry
+        .list()
+        .into_iter()
+        .map(|entry| EpisodeSummary {
+            episode_id: entry.id,
+            title: entry.episode.manifest.episode_id.clone(),
+            turn_count: entry.episode.turns.len(),
+            total_ms: entry.episode.total_ms,
+            rendered_at: entry.episode.rendered_at.clone(),
+            verification: verification_counts(&entry.episode),
+        })
+        .collect()
 }
 
 fn error(id: Option<u64>, code: ErrorCode, message: &str) -> Envelope {
