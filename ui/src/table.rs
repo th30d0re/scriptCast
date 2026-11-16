@@ -352,6 +352,7 @@ pub fn show(
             .map(|painted| painted.min(layout_width))
             .unwrap_or(layout_width)
     });
+    let editor_height_id = egui::Id::new("turn_table_row_editor_h");
     let editor_turn = (edit_mode == EditMode::Row)
         .then(|| editing.draft.as_ref().map(|draft| draft.turn))
         .flatten();
@@ -360,13 +361,23 @@ pub fn show(
             .iter()
             .map(|span| span.messages.len())
             .sum();
-        editing::row_editor_block_height(
+        let estimate = editing::row_editor_block_height(
             &body_ui,
             &draft.text,
             transcript_width,
             Some(draft),
             warnings,
-        )
+        );
+        // The estimate can fall a few points short of what egui lays out (text
+        // box wrap width, button padding). The next row's click target is
+        // allocated after the editor, so any shortfall puts it over Save and
+        // Cancel and takes their clicks. Never reserve less than was drawn.
+        let measured = body_ui
+            .ctx()
+            .data(|d| d.get_temp::<(usize, f32)>(editor_height_id))
+            .filter(|(turn, _)| *turn == draft.turn)
+            .map_or(0.0, |(_, height)| height);
+        estimate.max(measured)
     });
     let field_height = editing.draft.as_ref().map_or(0.0, |draft| {
         editing::inline_field_height(&body_ui, &draft.text, transcript_width)
@@ -587,6 +598,14 @@ pub fn show(
                 editor_ui.set_clip_rect(cells[3].intersect(ui.clip_rect()));
                 edit_action =
                     editing::inline_editor(&mut editor_ui, editing, field_height, enabled);
+                // Row height that holds everything drawn, with the same bottom
+                // inset as the top. Read back when heights are laid out above.
+                let needed = editor_ui.min_rect().bottom() + t::SPACE_4 - rect.top();
+                if needed > rect.height() + 0.5 {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(editor_height_id, (idx, needed)));
+                    ui.ctx().request_repaint();
+                }
             } else {
                 let raw = editing.body(idx).unwrap_or(&turn.first_words);
                 let mut text_rect = cells[3];

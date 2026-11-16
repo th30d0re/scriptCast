@@ -120,6 +120,17 @@ impl Editing {
     pub fn body(&self, row: usize) -> Option<&str> {
         Some(&self.script_turn(row)?.body)
     }
+    /// Why the open draft cannot be saved right now, or None when it can.
+    /// Mirrors the state checks in `Browser::save_draft`, so the button is
+    /// never enabled for a click that would do nothing.
+    pub fn save_blocker(&self) -> Option<&str> {
+        let turn = self.draft.as_ref()?.turn;
+        if self.loading() || self.loaded_sha256.is_none() || self.script_turn(turn).is_none()
+        {
+            return Some(self.unavailable());
+        }
+        None
+    }
     pub fn unavailable(&self) -> &str {
         if self
             .turns
@@ -276,9 +287,20 @@ fn save_label(busy: bool, clip: bool) -> &'static str {
     }
 }
 
-fn save_buttons(ui: &mut Ui, label: &str, save_enabled: bool, cancel: bool) -> Option<Action> {
+fn save_buttons(
+    ui: &mut Ui,
+    label: &str,
+    save_enabled: bool,
+    blocker: Option<&str>,
+    cancel: bool,
+) -> Option<Action> {
     let mut action = None;
-    if t::primary_button(ui, label, None, save_enabled).clicked() {
+    let save = t::primary_button(ui, label, None, save_enabled);
+    let save = match blocker {
+        Some(reason) => save.on_disabled_hover_text(reason),
+        None => save,
+    };
+    if save.clicked() {
         action = Some(Action::Save);
     }
     if t::secondary_button(ui, "Cancel", None, cancel).clicked() {
@@ -292,6 +314,7 @@ fn inline_save_buttons(
     ui: &mut Ui,
     label: &str,
     save_enabled: bool,
+    blocker: Option<&str>,
     cancel: bool,
 ) -> Option<Action> {
     let mut action = None;
@@ -307,7 +330,12 @@ fn inline_save_buttons(
         .fill(if primary { t::accent() } else { t::BG_CONTROL })
         .corner_radius(t::RADIUS_CONTROL as u8)
         .min_size(egui::vec2(0.0, t::INLINE_BUTTON_HEIGHT));
-        if ui.add_enabled(allowed, button).clicked() {
+        let response = ui.add_enabled(allowed, button);
+        let response = match blocker.filter(|_| primary) {
+            Some(reason) => response.on_disabled_hover_text(reason),
+            None => response,
+        };
+        if response.clicked() {
             action = Some(value);
         }
     }
@@ -321,6 +349,7 @@ pub fn inline_editor(
     enabled: bool,
 ) -> Option<Action> {
     let busy = editing.busy();
+    let blocker = editing.save_blocker().map(str::to_owned);
     let draft = editing.draft.as_mut()?;
     let mut action = None;
     ui.spacing_mut().item_spacing = egui::vec2(t::SPACE_8, t::SPACE_4);
@@ -328,6 +357,7 @@ pub fn inline_editor(
     let clip = script::clip_id(&draft.text).is_some();
     let save_enabled = enabled
         && !busy
+        && blocker.is_none()
         && crate::tags::can_save(&draft.text, &editing.registry)
         && (draft.changed() || !clip);
     ui.add_enabled_ui(!busy, |ui| {
@@ -340,8 +370,14 @@ pub fn inline_editor(
             "Write this turn…",
             t::EDITOR_ROW_MIN_LINES,
             |ui| {
-                action = inline_save_buttons(ui, save_label(busy, clip), save_enabled, !busy)
-                    .or(action);
+                action = inline_save_buttons(
+                    ui,
+                    save_label(busy, clip),
+                    save_enabled,
+                    blocker.as_deref(),
+                    !busy,
+                )
+                .or(action);
             },
         );
         if editing.focus_requested {
@@ -364,6 +400,7 @@ pub fn editor(
     ensemble: Option<&str>,
 ) -> Option<Action> {
     let busy = editing.busy();
+    let blocker = editing.save_blocker().map(str::to_owned);
     let draft = editing.draft.as_mut()?;
     let mut action = None;
     ui.spacing_mut().item_spacing.y = t::SPACE_12;
@@ -371,11 +408,19 @@ pub fn editor(
     let clip = script::clip_id(&draft.text).is_some() || script::clip_id(&draft.original).is_some();
     let save_enabled = enabled
         && !busy
+        && blocker.is_none()
         && crate::tags::can_save(&draft.text, &editing.registry)
         && (draft.changed() || !clip);
     if !row {
         ui.horizontal(|ui| {
-            action = save_buttons(ui, save_label(busy, clip), save_enabled, !busy).or(action);
+            action = save_buttons(
+                ui,
+                save_label(busy, clip),
+                save_enabled,
+                blocker.as_deref(),
+                !busy,
+            )
+            .or(action);
         });
     }
     ui.add_enabled_ui(!busy, |ui| {
@@ -430,7 +475,14 @@ pub fn editor(
     }
     if row {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            action = save_buttons(ui, save_label(busy, clip), save_enabled, !busy).or(action);
+            action = save_buttons(
+                ui,
+                save_label(busy, clip),
+                save_enabled,
+                blocker.as_deref(),
+                !busy,
+            )
+            .or(action);
         });
     } else {
         ui.label(t::text(footnote, t::CAPTION, t::TEXT_SUBTLE));
@@ -536,15 +588,26 @@ impl Browser {
             self.editing.script_turn(draft.turn).cloned(),
             self.editing.loaded_sha256.clone(),
         ) else {
+            self.editing.notice = Some(format!("Draft not saved: {}", self.editing.unavailable()));
             return;
         };
         episode.script_path = self.editing.turns.as_ref().map(|s| s.script_path.clone());
         let text = draft.text.clone();
         if !crate::tags::can_save(&text, &self.editing.registry) {
+            self.editing.notice = Some("Draft not saved: fix the tag warnings first".into());
             return;
         }
-        let Some(Ok(export)) = self.export_command.clone() else {
-            return;
+        let export = match self.export_command.clone() {
+            Some(Ok(export)) => export,
+            Some(Err(error)) => {
+                self.editing.notice = Some(format!("Draft not saved: {error}"));
+                return;
+            }
+            None => {
+                self.editing.notice =
+                    Some("Draft not saved: still looking for the scriptcast tools".into());
+                return;
+            }
         };
         let (tx, rx) = mpsc::channel();
         self.editing.saving = Some(rx);

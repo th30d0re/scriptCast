@@ -131,6 +131,37 @@ fn inline_row_editor() {
     assert_inside_window(&harness);
 }
 
+/// Save and Cancel sit at the bottom of the inline editor row. The next
+/// turn's row is a click target laid out after them, so if the editor row is
+/// shorter than what it draws, that row covers the buttons' lower edge and
+/// takes their clicks. Every point of both buttons must hit the button.
+#[test]
+fn inline_row_editor_actions_take_clicks() {
+    use eframe::egui::{Event, pos2};
+    let mut harness = harness(episode_args(&["--tag-toolbar", "1", "--edit-mode", "row"]));
+    for label in ["Save and regenerate", "Cancel"] {
+        let rect = harness.get_by_label(label).rect();
+        let mut y = rect.top() + 0.5;
+        while y < rect.bottom() {
+            for x in [rect.left() + 2.0, rect.center().x, rect.right() - 2.0] {
+                harness.event(Event::PointerMoved(pos2(x, y)));
+                harness.run_steps(2);
+                let ctx = harness.ctx.clone();
+                let ids: Vec<_> = ctx.interaction_snapshot(|i| i.hovered.iter().copied().collect());
+                let hovered: Vec<_> = ids
+                    .into_iter()
+                    .filter_map(|id| ctx.read_response(id).map(|r| r.rect))
+                    .collect();
+                assert!(
+                    hovered.contains(&rect),
+                    "{label} at ({x}, {y}) hits {hovered:?}, not its own rect {rect:?}"
+                );
+            }
+            y += 1.0;
+        }
+    }
+}
+
 #[test]
 fn context_menu() {
     shot("context_menu", episode_args(&["--context-menu", "1"]));
