@@ -22,7 +22,10 @@ async fn run() -> Result<(), String> {
     let config = Config::load(&config_path)?;
     match command.as_str() {
         "print-config" => {
-            print!("{}", toml::to_string_pretty(&config).map_err(|error| error.to_string())?);
+            print!(
+                "{}",
+                toml::to_string_pretty(&config).map_err(|error| error.to_string())?
+            );
             Ok(())
         }
         "check" => {

@@ -20,7 +20,10 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/ws", get(ws))
         .route("/v1/episodes/{episode_id}/turns/{index}/audio", get(audio))
         .route("/v1/episodes/{episode_id}/stills/{name}", get(still))
-        .layer(middleware::from_fn_with_state(state.clone(), identity::authorize))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            identity::authorize,
+        ))
         .with_state(state)
 }
 
@@ -62,7 +65,11 @@ async fn still(
     if !valid_token(&state, query.get("t")) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if name.is_empty() || name == "." || name.contains("..") || FsPath::new(&name).components().count() != 1 {
+    if name.is_empty()
+        || name == "."
+        || name.contains("..")
+        || FsPath::new(&name).components().count() != 1
+    {
         return StatusCode::NOT_FOUND.into_response();
     }
     let Some(entry) = state.registry.get(&episode_id) else {
@@ -99,9 +106,15 @@ async fn serve_bounded_file(
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
-    response.headers_mut().insert(header::ACCEPT_RANGES, header::HeaderValue::from_static("bytes"));
+    response.headers_mut().insert(
+        header::ACCEPT_RANGES,
+        header::HeaderValue::from_static("bytes"),
+    );
     if let Some(content_type) = content_type {
-        response.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static(content_type));
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static(content_type),
+        );
     }
     response
 }

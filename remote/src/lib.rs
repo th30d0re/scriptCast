@@ -1,4 +1,5 @@
 pub mod config;
+pub mod control;
 pub mod http;
 pub mod identity;
 pub mod protocol;
@@ -9,21 +10,48 @@ use std::sync::Arc;
 
 use config::Config;
 use registry::Registry;
+use std::path::PathBuf;
 
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
     pub registry: Registry,
     pub tokens: session::TokenStore,
+    pub control: control::Control,
 }
 
 impl AppState {
     pub fn new(config: Config) -> Result<Self, String> {
         let registry = Registry::new(&config.project_roots)?;
+        let control = control::Control::new(registry.clone(), config.ring_events as usize, None);
         Ok(Self {
             config: Arc::new(config),
             registry,
             tokens: session::TokenStore::default(),
+            control,
+        })
+    }
+
+    /// Constructs a server with one preset redirected to a local fixture.
+    pub fn new_with_program_override(
+        config: Config,
+        preset: impl Into<String>,
+        program: PathBuf,
+    ) -> Result<Self, String> {
+        let registry = Registry::new(&config.project_roots)?;
+        let control = control::Control::new(
+            registry.clone(),
+            config.ring_events as usize,
+            Some(control::ProgramOverride {
+                preset: preset.into(),
+                program,
+            }),
+        );
+        Ok(Self {
+            config: Arc::new(config),
+            registry,
+            tokens: session::TokenStore::default(),
+            control,
         })
     }
 }

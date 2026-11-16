@@ -3,15 +3,19 @@ use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use crate::{
     AppState,
     protocol::{
-        Envelope, EpisodeBody, EpisodeSummary, EpisodesBody, ErrorBody, ErrorCode, HelloBody,
-        IncompatibleBody, SpeakerBody, TurnBody, TurnPageBody, TurnsBody, WelcomeBody, PROTOCOL,
+        CancelJobBody, Envelope, EpisodeBody, EpisodeSummary, EpisodesBody, ErrorBody, ErrorCode,
+        HelloBody, IncompatibleBody, PROTOCOL, PlanJobBody, PlanRestoreBody, RestoreCheckpointBody,
+        SpeakerBody, StartJobBody, TurnBody, TurnPageBody, TurnsBody, WelcomeBody,
     },
     registry::{verification_counts, verification_name},
 };
@@ -39,51 +43,62 @@ struct Session {
 
 pub async fn run(mut socket: WebSocket, state: AppState) {
     let mut session = Session::default();
-    while let Some(result) = socket.next().await {
-        let Ok(message) = result else {
-            break;
-        };
-        match message {
-            Message::Text(text) => {
-                let reply = match serde_json::from_str::<Envelope>(text.as_str()) {
-                    Ok(request) => handle(request, &state, &mut session),
-                    Err(_) => Envelope::reply(
-                        "error",
-                        None,
-                        ErrorBody { code: ErrorCode::Invalid, message: "invalid envelope".into() },
-                    ),
-                };
-                let Ok(json) = serde_json::to_string(&reply) else {
-                    break;
-                };
-                if socket.send(Message::Text(json.into())).await.is_err() {
-                    break;
+    let mut events = state.control.subscribe();
+    loop {
+        tokio::select! {
+            incoming = socket.next() => {
+                let Some(Ok(message)) = incoming else { break };
+                match message {
+                    Message::Text(text) => {
+                        let reply = match serde_json::from_str::<Envelope>(text.as_str()) {
+                            Ok(request) => handle(request, &state, &mut session),
+                            Err(_) => Some(Envelope::reply(
+                                "error", None,
+                                ErrorBody { code: ErrorCode::Invalid, message: "invalid envelope".into() },
+                            )),
+                        };
+                        if let Some(reply) = reply {
+                            let Ok(json) = serde_json::to_string(&reply) else { break };
+                            if socket.send(Message::Text(json.into())).await.is_err() { break; }
+                        }
+                    }
+                    Message::Ping(bytes) => {
+                        if socket.send(Message::Pong(bytes)).await.is_err() { break; }
+                    }
+                    Message::Close(_) => break,
+                    _ => {}
                 }
             }
-            Message::Ping(bytes) => {
-                if socket.send(Message::Pong(bytes)).await.is_err() {
-                    break;
+            event = events.recv() => {
+                match event {
+                    Ok(event) => {
+                        let Ok(json) = serde_json::to_string(&event) else { break };
+                        if socket.send(Message::Text(json.into())).await.is_err() { break; }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
-            Message::Close(_) => break,
-            _ => {}
         }
     }
 }
 
-fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Envelope {
+fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<Envelope> {
     let id = request.id;
-    match request.kind.as_str() {
+    let reply = match request.kind.as_str() {
         "hello" => {
             let Ok(hello) = serde_json::from_value::<HelloBody>(request.body) else {
-                return error(id, ErrorCode::Invalid, "invalid hello");
+                return Some(error(id, ErrorCode::Invalid, "invalid hello"));
             };
             if hello.protocol != PROTOCOL {
-                return Envelope::reply(
+                return Some(Envelope::reply(
                     "incompatible",
                     id,
-                    IncompatibleBody { min: PROTOCOL, max: PROTOCOL },
-                );
+                    IncompatibleBody {
+                        min: PROTOCOL,
+                        max: PROTOCOL,
+                    },
+                ));
             }
             let session_id = unique("session");
             let audio_token = unique("audio");
@@ -104,11 +119,11 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Envelop
         }
         "list_episodes" => {
             if session.session_id.is_none() {
-                return error(id, ErrorCode::Invalid, "hello required");
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
             }
             if let Err(cause) = state.registry.rebuild() {
                 eprintln!("registry rebuild failed: {cause}");
-                return error(id, ErrorCode::Internal, "registry rebuild failed");
+                return Some(error(id, ErrorCode::Internal, "registry rebuild failed"));
             }
             let episodes = state
                 .registry
@@ -127,13 +142,17 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Envelop
         }
         "open_episode" => {
             if session.session_id.is_none() {
-                return error(id, ErrorCode::Invalid, "hello required");
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
             }
-            let Some(episode_id) = request.body.get("episode_id").and_then(|value| value.as_str()) else {
-                return error(id, ErrorCode::Invalid, "episode_id is required");
+            let Some(episode_id) = request
+                .body
+                .get("episode_id")
+                .and_then(|value| value.as_str())
+            else {
+                return Some(error(id, ErrorCode::Invalid, "episode_id is required"));
             };
             let Some(entry) = state.registry.get(episode_id) else {
-                return error(id, ErrorCode::NotFound, "episode not found");
+                return Some(error(id, ErrorCode::NotFound, "episode not found"));
             };
             Envelope::reply(
                 "episode",
@@ -147,20 +166,23 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Envelop
                         .episode
                         .speakers
                         .iter()
-                        .map(|speaker| SpeakerBody { id: speaker.id.clone(), name: speaker.name.clone() })
+                        .map(|speaker| SpeakerBody {
+                            id: speaker.id.clone(),
+                            name: speaker.name.clone(),
+                        })
                         .collect(),
                 },
             )
         }
         "turns" => {
             if session.session_id.is_none() {
-                return error(id, ErrorCode::Invalid, "hello required");
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
             }
             let Ok(body) = serde_json::from_value::<TurnsBody>(request.body) else {
-                return error(id, ErrorCode::Invalid, "invalid turns request");
+                return Some(error(id, ErrorCode::Invalid, "invalid turns request"));
             };
             let Some(entry) = state.registry.get(&body.episode_id) else {
-                return error(id, ErrorCode::NotFound, "episode not found");
+                return Some(error(id, ErrorCode::NotFound, "episode not found"));
             };
             let limit = body.limit.unwrap_or(50).min(200);
             let turns = entry
@@ -182,15 +204,97 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Envelop
             Envelope::reply(
                 "turn_page",
                 id,
-                TurnPageBody { episode_id: entry.id, offset: body.offset, turns },
+                TurnPageBody {
+                    episode_id: entry.id,
+                    offset: body.offset,
+                    turns,
+                },
             )
         }
+        "plan_job" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            let Ok(body) = serde_json::from_value::<PlanJobBody>(request.body) else {
+                return Some(error(id, ErrorCode::Invalid, "invalid plan_job request"));
+            };
+            state.control.plan_job(id, body)
+        }
+        "start_job" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            let Ok(body) = serde_json::from_value::<StartJobBody>(request.body) else {
+                return Some(error(id, ErrorCode::Invalid, "invalid start_job request"));
+            };
+            state.control.start_job(id, &body.plan_id)
+        }
+        "cancel_job" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            let Ok(body) = serde_json::from_value::<CancelJobBody>(request.body) else {
+                return Some(error(id, ErrorCode::Invalid, "invalid cancel_job request"));
+            };
+            return state.control.cancel_job(id, &body.job_id);
+        }
+        "list_jobs" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            state.control.list_jobs(id)
+        }
+        "list_checkpoints" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            let Some(episode_id) = request.body.get("episode_id").and_then(|v| v.as_str()) else {
+                return Some(error(id, ErrorCode::Invalid, "episode_id is required"));
+            };
+            state.control.list_checkpoints(id, episode_id)
+        }
+        "plan_restore" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            let Ok(body) = serde_json::from_value::<PlanRestoreBody>(request.body) else {
+                return Some(error(
+                    id,
+                    ErrorCode::Invalid,
+                    "invalid plan_restore request",
+                ));
+            };
+            state
+                .control
+                .plan_restore(id, &body.episode_id, &body.checkpoint_id)
+        }
+        "restore_checkpoint" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            let Ok(body) = serde_json::from_value::<RestoreCheckpointBody>(request.body) else {
+                return Some(error(
+                    id,
+                    ErrorCode::Invalid,
+                    "invalid restore_checkpoint request",
+                ));
+            };
+            return state.control.restore(id, &body.plan_id);
+        }
         _ => error(id, ErrorCode::Invalid, "unknown message type"),
-    }
+    };
+    Some(reply)
 }
 
 fn error(id: Option<u64>, code: ErrorCode, message: &str) -> Envelope {
-    Envelope::reply("error", id, ErrorBody { code, message: message.into() })
+    Envelope::reply(
+        "error",
+        id,
+        ErrorBody {
+            code,
+            message: message.into(),
+        },
+    )
 }
 
 fn unique(kind: &str) -> String {

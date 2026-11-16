@@ -1,0 +1,15 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running tests/phase_a.rs (remote/target/debug/deps/phase_a-e35fa6812fe931e3)
+
+running 1 test
+test phase_a_wire_and_http_contract ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/phase_c.rs (remote/target/debug/deps/phase_c-d9e69b0b92e5a5db)
+
+running 1 test
+test phase_c_job_control_contract ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.58s
+

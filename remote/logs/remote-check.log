@@ -1,0 +1,4 @@
+    Checking fd-lock v4.0.0 (/Users/emmanuel/Dev/Tools/scriptCast-w-remote-c/vendor/fd-lock)
+    Checking scriptcast-ui v0.23.1 (/Users/emmanuel/Dev/Tools/scriptCast-w-remote-c/ui)
+    Checking scriptcast-remote v0.1.0 (/Users/emmanuel/Dev/Tools/scriptCast-w-remote-c/remote)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.17s
