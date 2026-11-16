@@ -21,6 +21,7 @@ use crate::{
         TurnPageBody, TurnsBody, WelcomeBody,
     },
     registry::{verification_counts, verification_name},
+    turn_id,
 };
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -200,19 +201,7 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<
                 eprintln!("registry rebuild failed: {cause}");
                 return Some(error(id, ErrorCode::Internal, "registry rebuild failed"));
             }
-            let episodes = state
-                .registry
-                .list()
-                .into_iter()
-                .map(|entry| EpisodeSummary {
-                    episode_id: entry.id,
-                    title: entry.episode.manifest.episode_id.clone(),
-                    turn_count: entry.episode.turns.len(),
-                    total_ms: entry.episode.total_ms,
-                    rendered_at: entry.episode.rendered_at.clone(),
-                    verification: verification_counts(&entry.episode),
-                })
-                .collect();
+            let episodes = episode_summaries(state);
             Envelope::reply("episodes", id, EpisodesBody { episodes })
         }
         "open_episode" => {
@@ -260,13 +249,15 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<
                 return Some(error(id, ErrorCode::NotFound, "episode not found"));
             };
             let limit = body.limit.unwrap_or(50).min(200);
+            let stale_flags = turn_id::audio_stale_flags(&entry.episode);
             let turns = entry
                 .episode
                 .turns
                 .iter()
+                .zip(stale_flags.into_iter())
                 .skip(body.offset)
                 .take(limit)
-                .map(|turn| TurnBody {
+                .map(|(turn, audio_stale)| TurnBody {
                     index: turn.index,
                     id: turn.id.clone(),
                     speaker: entry.episode.speakers[turn.speaker_idx].name.clone(),
@@ -274,6 +265,7 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<
                     end_ms: turn.end_ms,
                     text: turn.first_words.clone(),
                     verification: verification_name(turn.verification),
+                    audio_stale,
                 })
                 .collect();
             Envelope::reply(
@@ -472,12 +464,13 @@ fn episode_summaries(state: &AppState) -> Vec<EpisodeSummary> {
         .list()
         .into_iter()
         .map(|entry| EpisodeSummary {
-            episode_id: entry.id,
+            episode_id: entry.id.clone(),
             title: entry.episode.manifest.episode_id.clone(),
             turn_count: entry.episode.turns.len(),
             total_ms: entry.episode.total_ms,
             rendered_at: entry.episode.rendered_at.clone(),
             verification: verification_counts(&entry.episode),
+            audio_stale_turns: turn_id::audio_stale_turns_count(&entry.episode),
         })
         .collect()
 }

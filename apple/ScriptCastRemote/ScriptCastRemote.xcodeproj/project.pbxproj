@@ -1,13 +1,30 @@
 // !$*UTF8*$!
 {
 	archiveVersion = 1;
-	classes = {};
-	objectVersion = 77;
+	classes = {
+	};
+	objectVersion = 71;
 	objects = {
 
 /* Begin PBXBuildFile section */
-        C10000000000000000000001 = {isa = PBXBuildFile; fileRef = C20000000000000000000001; };
-        C10000000000000000000002 = {isa = PBXBuildFile; fileRef = C20000000000000000000002; };
+		1403515F30AB67FC001D8510 /* TentCastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14D96CA830AB67FC0038A841 /* TentCastView.swift */; };
+		14F8C20130AC911100A1B301 /* TentCaptureSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F8C20130AC911100A1B302 /* TentCaptureSession.swift */; };
+		141F156630AB67FE00F7670B /* PostureLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 140FF26630AB67FD00CBD458 /* PostureLayoutTests.swift */; };
+		1481902430AB619800F003C4 /* ReadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 147B5DB430AB619700D00D0D /* ReadingView.swift */; };
+		1484CD2630AB67F8008C8A01 /* PostureLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 146D097A30AB67F700D692F2 /* PostureLayout.swift */; };
+		14E8F10530AB801000A2C3D4 /* MotionPosture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E8F10530AB801100A2C3D5 /* MotionPosture.swift */; };
+		149FA2A230AB64E700449DA1 /* ExpandedPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 147FA51E30AB64E600EDF3D1 /* ExpandedPlayer.swift */; };
+		14A164A130AB67FA0066E276 /* LaptopDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1496A50D30AB67F90044D636 /* LaptopDeck.swift */; };
+		14A354F030AB619900B0A800 /* WordHighlighting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14937C9130AB619900A65B47 /* WordHighlighting.swift */; };
+		14B0767C30AB05AD0052D9A3 /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1483AD7930AB05A70054D8D5 /* PairingView.swift */; };
+		14B7C4DE30AAFF220036649A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 149F9EF830AAFF1E0031A18E /* Assets.xcassets */; };
+		14BD8B1430AB67FB00FACA6A /* CompactReadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14AF18F330AB67FA00E6C43F /* CompactReadingView.swift */; };
+		14C0C45430AB619B00282E0E /* WordHighlightingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14AE816B30AB619A0042F56B /* WordHighlightingTests.swift */; };
+		14C7A84630AB64E900953ABC /* SpectrogramBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14BC760730AB64E800F61931 /* SpectrogramBackdrop.swift */; };
+		14EB228E30AB5DD40027A222 /* MiniPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 149E544030AB5DCE0038356F /* MiniPlayer.swift */; };
+		14F36D7A30AB6D95009BB9CF /* EpisodeActionsMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E4406030AB6D9400098D56 /* EpisodeActionsMenu.swift */; };
+		14FCAEA630AB5DD500E4F228 /* WaveformBars.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A0D43A30AB5DCE0006F92F /* WaveformBars.swift */; };
+		14E8F10430AB701000A1B2C3 /* TurnWaveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E8F10430AB701100A1B2C4 /* TurnWaveform.swift */; };
 		A10000000000000000000001 /* ScriptCastRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* ScriptCastRemoteApp.swift */; };
 		A10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* ContentView.swift */; };
 		A10000000000000000000003 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* AppModel.swift */; };
@@ -20,16 +37,39 @@
 		A1000000000000000000000A /* TurnTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* TurnTable.swift */; };
 		A1000000000000000000000B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* SettingsView.swift */; };
 		A1000000000000000000000C /* ProtocolFixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* ProtocolFixtureTests.swift */; };
-		A1000000000000000000000D /* ScriptCastRemote.app in Embed */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* ScriptCastRemote.app */; };
+		C10000000000000000000001 /* OpenDyslexic3-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000001 /* OpenDyslexic3-Regular.ttf */; };
+		C10000000000000000000002 /* OpenDyslexic3-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000002 /* OpenDyslexic3-Bold.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		A30000000000000000000001 = {isa = PBXContainerItemProxy; containerPortal = A90000000000000000000001 /* Project object */; proxyType = 1; remoteGlobalIDString = A70000000000000000000001; remoteInfo = ScriptCastRemote; };
+		A30000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A90000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A70000000000000000000001;
+			remoteInfo = ScriptCastRemote;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-        C20000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = file; path = "OpenDyslexic3-Regular.ttf"; sourceTree = "<group>"; };
-        C20000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = file; path = "OpenDyslexic3-Bold.ttf"; sourceTree = "<group>"; };
+		140FF26630AB67FD00CBD458 /* PostureLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureLayoutTests.swift; sourceTree = "<group>"; };
+		146D097A30AB67F700D692F2 /* PostureLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureLayout.swift; sourceTree = "<group>"; };
+		14E8F10530AB801100A2C3D5 /* MotionPosture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionPosture.swift; sourceTree = "<group>"; };
+		147B5DB430AB619700D00D0D /* ReadingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingView.swift; sourceTree = "<group>"; };
+		147FA51E30AB64E600EDF3D1 /* ExpandedPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpandedPlayer.swift; sourceTree = "<group>"; };
+		1483AD7930AB05A70054D8D5 /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
+		14937C9130AB619900A65B47 /* WordHighlighting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordHighlighting.swift; sourceTree = "<group>"; };
+		1496A50D30AB67F90044D636 /* LaptopDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaptopDeck.swift; sourceTree = "<group>"; };
+		149E544030AB5DCE0038356F /* MiniPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayer.swift; sourceTree = "<group>"; };
+		149F9EF830AAFF1E0031A18E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		14A0D43A30AB5DCE0006F92F /* WaveformBars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformBars.swift; sourceTree = "<group>"; };
+		14E8F10430AB701100A1B2C4 /* TurnWaveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurnWaveform.swift; sourceTree = "<group>"; };
+		14AE816B30AB619A0042F56B /* WordHighlightingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordHighlightingTests.swift; sourceTree = "<group>"; };
+		14AF18F330AB67FA00E6C43F /* CompactReadingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactReadingView.swift; sourceTree = "<group>"; };
+		14BC760730AB64E800F61931 /* SpectrogramBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpectrogramBackdrop.swift; sourceTree = "<group>"; };
+		14D96CA830AB67FC0038A841 /* TentCastView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentCastView.swift; sourceTree = "<group>"; };
+		14F8C20130AC911100A1B302 /* TentCaptureSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentCaptureSession.swift; sourceTree = "<group>"; };
+		14E4406030AB6D9400098D56 /* EpisodeActionsMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeActionsMenu.swift; sourceTree = "<group>"; };
 		A20000000000000000000001 /* ScriptCastRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptCastRemoteApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -45,61 +85,405 @@
 		A2000000000000000000000D /* ScriptCastRemote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ScriptCastRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000E /* ScriptCastRemoteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ScriptCastRemoteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C20000000000000000000001 /* OpenDyslexic3-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OpenDyslexic3-Regular.ttf"; sourceTree = "<group>"; };
+		C20000000000000000000002 /* OpenDyslexic3-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OpenDyslexic3-Bold.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		A40000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		A40000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A40000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A40000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A50000000000000000000001 = {isa = PBXGroup; children = (A50000000000000000000002 /* Sources */, A50000000000000000000008 /* Resources */, A50000000000000000000007 /* Tests */, A50000000000000000000009 /* Products */); sourceTree = "<group>"; };
-		A50000000000000000000002 /* Sources */ = {isa = PBXGroup; path = Sources; sourceTree = "<group>"; children = (A20000000000000000000001, A20000000000000000000002, A20000000000000000000003, A50000000000000000000003, A50000000000000000000004, A50000000000000000000005, A50000000000000000000006); };
-		A50000000000000000000003 /* Protocol */ = {isa = PBXGroup; path = Protocol; sourceTree = "<group>"; children = (A20000000000000000000004); };
-		A50000000000000000000004 /* Net */ = {isa = PBXGroup; path = Net; sourceTree = "<group>"; children = (A20000000000000000000005); };
-		A50000000000000000000005 /* Audio */ = {isa = PBXGroup; path = Audio; sourceTree = "<group>"; children = (A20000000000000000000006); };
-		A50000000000000000000006 /* Views */ = {isa = PBXGroup; path = Views; sourceTree = "<group>"; children = (A20000000000000000000007, A20000000000000000000008, A20000000000000000000009, A2000000000000000000000A, A2000000000000000000000B); };
-		A50000000000000000000007 /* Tests */ = {isa = PBXGroup; path = Tests; sourceTree = "<group>"; children = (A2000000000000000000000C); };
-		A50000000000000000000008 /* Resources */ = {isa = PBXGroup; path = Resources; sourceTree = "<group>"; children = (A2000000000000000000000F, C20000000000000000000001, C20000000000000000000002); };
-		A50000000000000000000009 /* Products */ = {isa = PBXGroup; children = (A2000000000000000000000D, A2000000000000000000000E); name = Products; sourceTree = "<group>"; };
+		A50000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				A50000000000000000000002 /* Sources */,
+				A50000000000000000000008 /* Resources */,
+				A50000000000000000000007 /* Tests */,
+				A50000000000000000000009 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A50000000000000000000002 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000001 /* ScriptCastRemoteApp.swift */,
+				A20000000000000000000002 /* ContentView.swift */,
+				A20000000000000000000003 /* AppModel.swift */,
+				A50000000000000000000003 /* Protocol */,
+				A50000000000000000000004 /* Net */,
+				A50000000000000000000005 /* Audio */,
+				A50000000000000000000006 /* Views */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		A50000000000000000000003 /* Protocol */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000004 /* Messages.swift */,
+			);
+			path = Protocol;
+			sourceTree = "<group>";
+		};
+		A50000000000000000000004 /* Net */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000005 /* RemoteClient.swift */,
+			);
+			path = Net;
+			sourceTree = "<group>";
+		};
+		A50000000000000000000005 /* Audio */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000006 /* TurnPlayer.swift */,
+			);
+			path = Audio;
+			sourceTree = "<group>";
+		};
+		A50000000000000000000006 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000007 /* Design.swift */,
+				A20000000000000000000008 /* VerificationBadge.swift */,
+				A20000000000000000000009 /* EpisodeList.swift */,
+				A2000000000000000000000A /* TurnTable.swift */,
+				A2000000000000000000000B /* SettingsView.swift */,
+				1483AD7930AB05A70054D8D5 /* PairingView.swift */,
+				149E544030AB5DCE0038356F /* MiniPlayer.swift */,
+				14A0D43A30AB5DCE0006F92F /* WaveformBars.swift */,
+				14E8F10430AB701100A1B2C4 /* TurnWaveform.swift */,
+				147B5DB430AB619700D00D0D /* ReadingView.swift */,
+				14937C9130AB619900A65B47 /* WordHighlighting.swift */,
+				147FA51E30AB64E600EDF3D1 /* ExpandedPlayer.swift */,
+				14BC760730AB64E800F61931 /* SpectrogramBackdrop.swift */,
+				146D097A30AB67F700D692F2 /* PostureLayout.swift */,
+				14E8F10530AB801100A2C3D5 /* MotionPosture.swift */,
+				1496A50D30AB67F90044D636 /* LaptopDeck.swift */,
+				14AF18F330AB67FA00E6C43F /* CompactReadingView.swift */,
+				14D96CA830AB67FC0038A841 /* TentCastView.swift */,
+				14F8C20130AC911100A1B302 /* TentCaptureSession.swift */,
+				14E4406030AB6D9400098D56 /* EpisodeActionsMenu.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		A50000000000000000000007 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				A2000000000000000000000C /* ProtocolFixtureTests.swift */,
+				14AE816B30AB619A0042F56B /* WordHighlightingTests.swift */,
+				140FF26630AB67FD00CBD458 /* PostureLayoutTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		A50000000000000000000008 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A2000000000000000000000F /* Info.plist */,
+				C20000000000000000000001 /* OpenDyslexic3-Regular.ttf */,
+				C20000000000000000000002 /* OpenDyslexic3-Bold.ttf */,
+				149F9EF830AAFF1E0031A18E /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A50000000000000000000009 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A2000000000000000000000D /* ScriptCastRemote.app */,
+				A2000000000000000000000E /* ScriptCastRemoteTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A70000000000000000000001 /* ScriptCastRemote */ = {isa = PBXNativeTarget; buildConfigurationList = A80000000000000000000002; buildPhases = (A60000000000000000000001, A40000000000000000000001, A60000000000000000000002); buildRules = (); dependencies = (); name = ScriptCastRemote; productName = ScriptCastRemote; productReference = A2000000000000000000000D; productType = "com.apple.product-type.application"; };
-		A70000000000000000000002 /* ScriptCastRemoteTests */ = {isa = PBXNativeTarget; buildConfigurationList = A80000000000000000000003; buildPhases = (A60000000000000000000003, A40000000000000000000002, A60000000000000000000004); buildRules = (); dependencies = (A30000000000000000000002); name = ScriptCastRemoteTests; productName = ScriptCastRemoteTests; productReference = A2000000000000000000000E; productType = "com.apple.product-type.bundle.unit-test"; };
+		A70000000000000000000001 /* ScriptCastRemote */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A80000000000000000000002 /* Build configuration list for PBXNativeTarget "ScriptCastRemote" */;
+			buildPhases = (
+				A60000000000000000000001 /* Sources */,
+				A40000000000000000000001 /* Frameworks */,
+				A60000000000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ScriptCastRemote;
+			productName = ScriptCastRemote;
+			productReference = A2000000000000000000000D /* ScriptCastRemote.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A70000000000000000000002 /* ScriptCastRemoteTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A80000000000000000000003 /* Build configuration list for PBXNativeTarget "ScriptCastRemoteTests" */;
+			buildPhases = (
+				A60000000000000000000003 /* Sources */,
+				A40000000000000000000002 /* Frameworks */,
+				A60000000000000000000004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A30000000000000000000002 /* PBXTargetDependency */,
+			);
+			name = ScriptCastRemoteTests;
+			productName = ScriptCastRemoteTests;
+			productReference = A2000000000000000000000E /* ScriptCastRemoteTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		A90000000000000000000001 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2720; LastUpgradeCheck = 2720; TargetAttributes = {A70000000000000000000001 = {CreatedOnToolsVersion = 27.2; }; A70000000000000000000002 = {CreatedOnToolsVersion = 27.2; TestTargetID = A70000000000000000000001; };};}; buildConfigurationList = A80000000000000000000001; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A50000000000000000000001; productRefGroup = A50000000000000000000009; projectDirPath = ""; projectRoot = ""; targets = (A70000000000000000000001, A70000000000000000000002); };
+		A90000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					A70000000000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					A70000000000000000000002 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = A70000000000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = A80000000000000000000001 /* Build configuration list for PBXProject "ScriptCastRemote" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A50000000000000000000001;
+			productRefGroup = A50000000000000000000009 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A70000000000000000000001 /* ScriptCastRemote */,
+				A70000000000000000000002 /* ScriptCastRemoteTests */,
+			);
+		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		A60000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (C10000000000000000000001, C10000000000000000000002); runOnlyForDeploymentPostprocessing = 0; };
-		A60000000000000000000004 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A60000000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000000000000000000001 /* OpenDyslexic3-Regular.ttf in Resources */,
+				14B7C4DE30AAFF220036649A /* Assets.xcassets in Resources */,
+				C10000000000000000000002 /* OpenDyslexic3-Bold.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A60000000000000000000004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		A60000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006, A10000000000000000000007, A10000000000000000000008, A10000000000000000000009, A1000000000000000000000A, A1000000000000000000000B); runOnlyForDeploymentPostprocessing = 0; };
-		A60000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A1000000000000000000000C); runOnlyForDeploymentPostprocessing = 0; };
+		A60000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* ScriptCastRemoteApp.swift in Sources */,
+				A10000000000000000000002 /* ContentView.swift in Sources */,
+				1403515F30AB67FC001D8510 /* TentCastView.swift in Sources */,
+				14F8C20130AC911100A1B301 /* TentCaptureSession.swift in Sources */,
+				A10000000000000000000003 /* AppModel.swift in Sources */,
+				14A354F030AB619900B0A800 /* WordHighlighting.swift in Sources */,
+				1484CD2630AB67F8008C8A01 /* PostureLayout.swift in Sources */,
+				14E8F10530AB801000A2C3D4 /* MotionPosture.swift in Sources */,
+				A10000000000000000000004 /* Messages.swift in Sources */,
+				A10000000000000000000005 /* RemoteClient.swift in Sources */,
+				A10000000000000000000006 /* TurnPlayer.swift in Sources */,
+				14EB228E30AB5DD40027A222 /* MiniPlayer.swift in Sources */,
+				A10000000000000000000007 /* Design.swift in Sources */,
+				14FCAEA630AB5DD500E4F228 /* WaveformBars.swift in Sources */,
+				14E8F10430AB701000A1B2C3 /* TurnWaveform.swift in Sources */,
+				14BD8B1430AB67FB00FACA6A /* CompactReadingView.swift in Sources */,
+				1481902430AB619800F003C4 /* ReadingView.swift in Sources */,
+				14F36D7A30AB6D95009BB9CF /* EpisodeActionsMenu.swift in Sources */,
+				A10000000000000000000008 /* VerificationBadge.swift in Sources */,
+				A10000000000000000000009 /* EpisodeList.swift in Sources */,
+				14A164A130AB67FA0066E276 /* LaptopDeck.swift in Sources */,
+				14B0767C30AB05AD0052D9A3 /* PairingView.swift in Sources */,
+				149FA2A230AB64E700449DA1 /* ExpandedPlayer.swift in Sources */,
+				A1000000000000000000000A /* TurnTable.swift in Sources */,
+				A1000000000000000000000B /* SettingsView.swift in Sources */,
+				14C7A84630AB64E900953ABC /* SpectrogramBackdrop.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A60000000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				141F156630AB67FE00F7670B /* PostureLayoutTests.swift in Sources */,
+				A1000000000000000000000C /* ProtocolFixtureTests.swift in Sources */,
+				14C0C45430AB619B00282E0E /* WordHighlightingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		A30000000000000000000002 = {isa = PBXTargetDependency; target = A70000000000000000000001; targetProxy = A30000000000000000000001; };
+		A30000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A70000000000000000000001 /* ScriptCastRemote */;
+			targetProxy = A30000000000000000000001 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		B10000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; SWIFT_VERSION = 6.0;}; name = Debug; };
-		B10000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_VERSION = 6.0;}; name = Release; };
-		B10000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; CURRENT_PROJECT_VERSION = 1; ENABLE_TESTABILITY = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 18.0; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = app.scriptcast.remote; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Debug; };
-		B10000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 18.0; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = app.scriptcast.remote; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Release; };
-		B10000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = app.scriptcast.remote.tests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ScriptCastRemote.app/ScriptCastRemote";}; name = Debug; };
-		B10000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = app.scriptcast.remote.tests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ScriptCastRemote.app/ScriptCastRemote";}; name = Release; };
+		B10000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		B10000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		B10000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = PSSP6VP63G;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.eocon.scriptcast.remote;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B10000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = PSSP6VP63G;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.eocon.scriptcast.remote;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B10000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				DEVELOPMENT_TEAM = PSSP6VP63G;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.eocon..scriptcast.remote.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ScriptCastRemote.app/ScriptCastRemote";
+			};
+			name = Debug;
+		};
+		B10000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				DEVELOPMENT_TEAM = PSSP6VP63G;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.eocon..scriptcast.remote.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ScriptCastRemote.app/ScriptCastRemote";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A80000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000001, B10000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		A80000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000003, B10000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		A80000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000005, B10000000000000000000006); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A80000000000000000000001 /* Build configuration list for PBXProject "ScriptCastRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B10000000000000000000001 /* Debug */,
+				B10000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A80000000000000000000002 /* Build configuration list for PBXNativeTarget "ScriptCastRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B10000000000000000000003 /* Debug */,
+				B10000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A80000000000000000000003 /* Build configuration list for PBXNativeTarget "ScriptCastRemoteTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B10000000000000000000005 /* Debug */,
+				B10000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 	};
 	rootObject = A90000000000000000000001 /* Project object */;

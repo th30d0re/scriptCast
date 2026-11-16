@@ -12,3 +12,6 @@ Resume these for follow-ups instead of cold-starting.
 | C — Job control, app | codex | gpt-5.6-sol (medium) | 2026-11-16 | `01a1e34d-501b-7643-a9c3-618bbb665e8d` | done; merged `409f5e6` |
 | D — Editing | codex | gpt-5.6-sol (medium) | 2026-11-16 | `01a1e353-1522-7990-823e-9cb3d08b207f` | done; merged `d884bb2` |
 | E — Hardening | codex | gpt-5.6-sol (medium) | 2026-11-16 | `01a1e35b-294b-7ca0-b043-43e436ed1dfa` | done; merged `16ebe8f`. Quota hit after the code was written; host verified and fixed the reconnect path |
+| UI fix 1+2 | codex | gpt-5.6-sol (medium) | 2026-11-16 | `01a1e556-53e6-7040-b4b1-bf6df1769369` | done; host-verified on Duo cover + iPad Pro 13; not committed |
+| UI fix 3 | cursor-agent | auto (codex + cursor sol out of quota) | 2026-11-16 | see `briefs/ui-fix3.cursor.log` | done; host fixed positional stale check to id membership; counts match Python (93/3/96) |
+| UI fix 4+5 | cursor-agent | auto | 2026-11-16 | `f04b2254-0f52-449d-b847-899db7237ffa` (resume: `cursor-agent --resume <id>`) | rounds 4–9 done; latest round 9 (tent rule from HUD data) |

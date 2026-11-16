@@ -1,4 +1,18 @@
 import SwiftUI
+import UIKit
+
+/// Device gating for iPhone Duo–only layout. iPad paths must stay on the non-Duo branch.
+enum DeviceKind {
+    /// This app targets iPad and iPhone Duo only (compact iPhone is Phase F).
+    /// Phone idiom ⇒ Duo. DEBUG posture overrides still force the Duo branch in Simulator.
+    @MainActor static var isDuo: Bool {
+        #if DEBUG
+        let posture = UserDefaults.standard.string(forKey: "debugPosture") ?? "automatic"
+        if posture != "automatic", !posture.isEmpty { return true }
+        #endif
+        return UIDevice.current.userInterfaceIdiom == .phone
+    }
+}
 
 extension Font {
     static func scriptCast(_ style: TextStyle, weight: Weight = .regular) -> Font {
@@ -32,3 +46,193 @@ extension Int {
         return "\(minutes):\(String(format: "%02d", seconds))"
     }
 }
+
+// Shared appearance tokens. All custom UI colors are resolved here.
+enum Design {
+    static let canvas = color(light: 0xF1F4FA, dark: 0x0B1018)
+    static let surface = color(light: 0xFFFFFF, dark: 0x181F2B)
+    static let ink = color(light: 0x18253B, dark: 0xF0F3FA)
+    static let secondary = color(light: 0x596D89, dark: 0xA5B4CA)
+    static let line = color(light: 0xD8E0ED, dark: 0x2C3A50)
+    static let accent = color(light: 0x195EF0, dark: 0x80A8FF)
+    static let tint = color(light: 0xE7EEFF, dark: 0x1E3356)
+    static let glass = color(light: 0xF5F8FF, dark: 0x253349)
+
+    // Effect colors derived from the shared palette; the backdrop shade is always black.
+    static var spectrogramPeak: Color { accent.mix(with: ink, by: 0.65) }
+    static let playerShade = Color.black.opacity(0.38)
+
+    enum Radius {
+        static let card: CGFloat = 20
+        static let capsule: CGFloat = .infinity
+    }
+
+    enum Spacing {
+        static let small: CGFloat = 8
+        static let medium: CGFloat = 12
+        static let regular: CGFloat = 16
+        static let large: CGFloat = 20
+        static let extraLarge: CGFloat = 24
+    }
+
+    private static func color(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let value = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat((value >> 16) & 0xFF) / 255,
+                green: CGFloat((value >> 8) & 0xFF) / 255,
+                blue: CGFloat(value & 0xFF) / 255,
+                alpha: 1
+            )
+        })
+    }
+}
+
+struct SpeakerChip: View {
+    var speaker: String
+
+    var body: some View {
+        Text(speaker)
+            .font(.scriptCast(.caption, weight: .semibold))
+            .padding(.horizontal, Design.Spacing.medium)
+            .padding(.vertical, Design.Spacing.small)
+            .background(Design.tint, in: Capsule())
+            .foregroundStyle(Design.accent)
+    }
+}
+
+enum ConnectionStatusStyle {
+    static func dotColor(for state: RemoteClient.ConnectionState) -> Color {
+        switch state {
+        case .connected: Color.green
+        case .connecting: Color.orange
+        case .failed, .disconnected: Color.red
+        }
+    }
+
+    /// Compact pill label for Duo chrome.
+    static func shortLabel(for state: RemoteClient.ConnectionState) -> String {
+        switch state {
+        case .connected: "Connected"
+        case .connecting: "Reconnecting"
+        case .failed, .disconnected: "Offline"
+        }
+    }
+
+    static func popoverText(state: RemoteClient.ConnectionState, macName: String) -> String {
+        switch state {
+        case .connected: "Connected · \(macName)"
+        case .connecting: "Reconnecting · \(macName)"
+        case .failed(let msg):
+            msg.contains("tailnet") ? "Not your tailnet · \(macName)" : "Mac unreachable · \(macName)"
+        case .disconnected: "Offline · \(macName)"
+        }
+    }
+
+    static func macName(from endpoint: String) -> String {
+        URLComponents(string: endpoint)?.host?.split(separator: ".").first.map(String.init) ?? "Mac"
+    }
+}
+
+struct ConnectionStatusPill: View {
+    var state: RemoteClient.ConnectionState
+
+    @ViewBuilder
+    var body: some View {
+        let label = HStack(spacing: Design.Spacing.small) {
+            Circle()
+                .fill(ConnectionStatusStyle.dotColor(for: state))
+                .frame(width: 8, height: 8)
+            Text(ConnectionStatusStyle.shortLabel(for: state))
+                .font(.scriptCast(.caption, weight: .medium))
+        }
+        .foregroundStyle(Design.ink)
+        .padding(.horizontal, Design.Spacing.medium)
+        .padding(.vertical, Design.Spacing.small)
+
+        if #available(iOS 26.0, *) {
+            label.glassEffect(.regular, in: Capsule())
+        } else {
+            label
+        }
+    }
+}
+
+/// Connected control for Duo portrait toolbar: plain content inside the system glass group
+/// (no nested glassEffect / fill — that caused double glass).
+struct ConnectionStatusPillButton: View {
+    var state: RemoteClient.ConnectionState
+    var endpoint: String
+    @State private var showsPopover = false
+
+    var body: some View {
+        Button {
+            showsPopover = true
+        } label: {
+            HStack(spacing: Design.Spacing.small) {
+                Image(systemName: "circle.fill")
+                    .foregroundStyle(ConnectionStatusStyle.dotColor(for: state))
+                    .imageScale(.small)
+                Text(ConnectionStatusStyle.shortLabel(for: state))
+                    .font(.scriptCast(.caption, weight: .medium))
+            }
+        }
+        .popover(isPresented: $showsPopover) {
+            Text(ConnectionStatusStyle.popoverText(
+                state: state,
+                macName: ConnectionStatusStyle.macName(from: endpoint)
+            ))
+            .font(.scriptCast(.callout, weight: .semibold))
+            .padding(Design.Spacing.regular)
+            .presentationCompactAdaptation(.popover)
+        }
+        .accessibilityLabel(ConnectionStatusStyle.shortLabel(for: state))
+        .accessibilityHint("Shows Mac connection details")
+    }
+}
+
+/// Status control for Duo landscape/book: plain toolbar Button matching neighbours.
+/// Same `ToolbarItemGroup` + `.primaryAction` as list / QR / reload / hammer / gear.
+struct ConnectionStatusDotButton: View {
+    var state: RemoteClient.ConnectionState
+    var endpoint: String
+    @State private var showsPopover = false
+
+    var body: some View {
+        Button {
+            showsPopover = true
+        } label: {
+            Image(systemName: "circle.fill")
+                .foregroundStyle(ConnectionStatusStyle.dotColor(for: state))
+        }
+        .accessibilityLabel(ConnectionStatusStyle.shortLabel(for: state))
+        .accessibilityHint("Shows Mac connection details")
+        .popover(isPresented: $showsPopover) {
+            Text(ConnectionStatusStyle.popoverText(
+                state: state,
+                macName: ConnectionStatusStyle.macName(from: endpoint)
+            ))
+            .font(.scriptCast(.callout, weight: .semibold))
+            .padding(Design.Spacing.regular)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// Live tent Surface-light diagnostics for the sensor HUD.
+struct TentSurfaceDiagnostics: Equatable {
+    var cameraAuth = "—"
+    /// running | stopped | interrupted(reason) | error(code)
+    var captureState = "stopped"
+    /// Chosen tent camera localized name for `tent cam <name>`.
+    var tentCamName = "—"
+    /// One HUD line per discovered video device.
+    var deviceLines: [String] = []
+    var accessoryAvailable = false
+    var accessoryEnabled = false
+}
+
+extension EnvironmentValues {
+    @Entry var tentSurfaceDiagnostics = TentSurfaceDiagnostics()
+}
+

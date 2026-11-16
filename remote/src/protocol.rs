@@ -62,6 +62,8 @@ pub struct EpisodeSummary {
     pub total_ms: u64,
     pub rendered_at: Option<String>,
     pub verification: VerificationCounts,
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub audio_stale_turns: usize,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VerificationCounts {
@@ -106,6 +108,8 @@ pub struct TurnTextBody {
     pub index: usize,
     pub body: String,
     pub script_sha256: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio_stale: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EditTurnBody {
@@ -135,6 +139,12 @@ pub struct TurnBody {
     pub end_ms: u64,
     pub text: String,
     pub verification: Verification,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio_stale: bool,
+}
+
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

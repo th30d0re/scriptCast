@@ -1,4 +1,5 @@
 use crate::protocol::{EditResultBody, EditTurnBody, TurnTextBody};
+use crate::turn_id;
 use scriptcast_ui::{
     cli,
     episode::Episode,
@@ -37,19 +38,27 @@ pub fn get_turn_text(
     episode: &Episode,
     index: usize,
 ) -> Result<TurnTextBody, EditError> {
-    let _lock = episode_lock::try_lock(&episode.dir)
-        .map_err(|cause| EditError::new(EditErrorKind::Busy, cause))?;
+    // Reads do not take the exclusive episode lock. A torn read is harmless:
+    // the response includes script_sha256 and edits re-check it. Holding the
+    // lock here made get_turn_text return Busy for the whole render.
     let loaded = load(episode)?;
     let turn = loaded
         .turns
         .iter()
         .find(|turn| turn.index == index)
         .ok_or_else(|| EditError::new(EditErrorKind::NotFound, "turn not found"))?;
+    let audio_stale = turn_id::audio_stale_flags(episode)
+        .into_iter()
+        .zip(episode.turns.iter())
+        .find(|(_, manifest)| manifest.index == index)
+        .map(|(stale, _)| stale)
+        .unwrap_or(false);
     Ok(TurnTextBody {
         episode_id: episode_id.into(),
         index,
         body: turn.body.clone(),
         script_sha256: loaded.script_sha256,
+        audio_stale,
     })
 }
 

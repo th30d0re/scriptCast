@@ -6,6 +6,7 @@ pub mod identity;
 pub mod protocol;
 pub mod registry;
 pub mod session;
+pub mod turn_id;
 
 use std::sync::Arc;
 

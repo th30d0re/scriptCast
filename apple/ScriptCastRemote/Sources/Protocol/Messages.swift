@@ -93,6 +93,7 @@ struct EpisodeSummary: Codable, Identifiable, Sendable, Hashable {
     let totalMS: Int
     let renderedAt: String
     let verification: VerificationCounts
+    let audioStaleTurns: Int
 
     var id: String { episodeID }
 
@@ -103,6 +104,31 @@ struct EpisodeSummary: Codable, Identifiable, Sendable, Hashable {
         case totalMS = "total_ms"
         case renderedAt = "rendered_at"
         case verification
+        case audioStaleTurns = "audio_stale_turns"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        episodeID = try container.decode(String.self, forKey: .episodeID)
+        title = try container.decode(String.self, forKey: .title)
+        turnCount = try container.decode(Int.self, forKey: .turnCount)
+        totalMS = try container.decode(Int.self, forKey: .totalMS)
+        renderedAt = try container.decode(String.self, forKey: .renderedAt)
+        verification = try container.decode(VerificationCounts.self, forKey: .verification)
+        audioStaleTurns = try container.decodeIfPresent(Int.self, forKey: .audioStaleTurns) ?? 0
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(episodeID, forKey: .episodeID)
+        try container.encode(title, forKey: .title)
+        try container.encode(turnCount, forKey: .turnCount)
+        try container.encode(totalMS, forKey: .totalMS)
+        try container.encode(renderedAt, forKey: .renderedAt)
+        try container.encode(verification, forKey: .verification)
+        if audioStaleTurns != 0 {
+            try container.encode(audioStaleTurns, forKey: .audioStaleTurns)
+        }
     }
 }
 
@@ -175,6 +201,7 @@ struct Turn: Codable, Identifiable, Sendable, Hashable {
     let endMS: Int
     let text: String
     let verification: TurnVerification
+    let audioStale: Bool
 
     var durationMS: Int { max(0, endMS - startMS) }
 
@@ -186,6 +213,33 @@ struct Turn: Codable, Identifiable, Sendable, Hashable {
         case endMS = "end_ms"
         case text
         case verification
+        case audioStale = "audio_stale"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        index = try container.decode(Int.self, forKey: .index)
+        id = try container.decode(String.self, forKey: .id)
+        speaker = try container.decode(String.self, forKey: .speaker)
+        startMS = try container.decode(Int.self, forKey: .startMS)
+        endMS = try container.decode(Int.self, forKey: .endMS)
+        text = try container.decode(String.self, forKey: .text)
+        verification = try container.decode(TurnVerification.self, forKey: .verification)
+        audioStale = try container.decodeIfPresent(Bool.self, forKey: .audioStale) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(index, forKey: .index)
+        try container.encode(id, forKey: .id)
+        try container.encode(speaker, forKey: .speaker)
+        try container.encode(startMS, forKey: .startMS)
+        try container.encode(endMS, forKey: .endMS)
+        try container.encode(text, forKey: .text)
+        try container.encode(verification, forKey: .verification)
+        if audioStale {
+            try container.encode(audioStale, forKey: .audioStale)
+        }
     }
 }
 
@@ -216,12 +270,34 @@ struct TurnTextBody: Codable, Sendable {
     let index: Int
     let body: String
     let scriptSHA256: String
+    let audioStale: Bool
 
     enum CodingKeys: String, CodingKey {
         case episodeID = "episode_id"
         case index
         case body
         case scriptSHA256 = "script_sha256"
+        case audioStale = "audio_stale"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        episodeID = try container.decode(String.self, forKey: .episodeID)
+        index = try container.decode(Int.self, forKey: .index)
+        body = try container.decode(String.self, forKey: .body)
+        scriptSHA256 = try container.decode(String.self, forKey: .scriptSHA256)
+        audioStale = try container.decodeIfPresent(Bool.self, forKey: .audioStale) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(episodeID, forKey: .episodeID)
+        try container.encode(index, forKey: .index)
+        try container.encode(body, forKey: .body)
+        try container.encode(scriptSHA256, forKey: .scriptSHA256)
+        if audioStale {
+            try container.encode(audioStale, forKey: .audioStale)
+        }
     }
 }
 

@@ -1,44 +1,100 @@
 import SwiftUI
 
 struct EpisodeList: View {
+    @Environment(\.usesSystemTabs) private var usesSystemTabs
     @EnvironmentObject private var model: AppModel
     let endpoint: String
     var pushesTurns = false
+    var showsToolbar = true
+    @State private var searchText = ""
+
+    private var filteredEpisodes: [EpisodeSummary] {
+        if searchText.isEmpty { return model.episodes }
+        return model.episodes.filter { $0.title.localizedCaseInsensitiveContains(searchText) }
+    }
 
     var body: some View {
         List(selection: $model.selectedEpisodeID) {
-            ForEach(model.episodes) { episode in
-                Button {
-                    model.showsSelectedTurn = false
-                    Task {
-                        await model.selectEpisode(episode)
-                        if pushesTurns { model.showsTurns = true }
-                    }
-                } label: {
-                    EpisodeRow(episode: episode)
+            Section("RECENT") {
+                if filteredEpisodes.isEmpty {
+                    ContentUnavailableView(
+                        searchText.isEmpty ? "No episodes" : "No matching episodes",
+                        systemImage: "waveform",
+                        description: Text(searchText.isEmpty ? "Connect to your Mac to browse rendered episodes." : "Try another search.")
+                    )
+                    .listRowBackground(Design.canvas.opacity(0))
+                    .listRowSeparator(.hidden)
                 }
-                .buttonStyle(.plain)
-                .tag(episode.episodeID)
+                ForEach(filteredEpisodes) { episode in
+                    EpisodeCard(
+                        episode: episode,
+                        isSelected: model.selectedEpisodeID == episode.episodeID
+                    ) {
+                        model.showsSelectedTurn = false
+                        Task {
+                            await model.selectEpisode(episode)
+                            if pushesTurns { model.showsTurns = true }
+                        }
+                    }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowBackground(Design.canvas.opacity(0))
+                    .listRowSeparator(.hidden)
+                    .tag(episode.episodeID)
+                }
+            }
+
+            Section("TAILSCALE") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(endpoint)
+                        .font(.scriptCast(.caption, weight: .semibold))
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(Design.accent)
+                            .frame(width: 6, height: 6)
+                        Text(model.connectionState == .connected ? "Connected · Tailscale encrypted" : "Connecting…")
+                            .font(.scriptCast(.caption2))
+                            .foregroundStyle(Design.secondary)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Design.surface, in: RoundedRectangle(cornerRadius: Design.Radius.card))
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                .listRowBackground(Design.canvas.opacity(0))
+                .listRowSeparator(.hidden)
             }
         }
-        .overlay {
-            if model.episodes.isEmpty && !model.isLoading {
-                ContentUnavailableView(
-                    "No episodes",
-                    systemImage: "waveform",
-                    description: Text("Connect to a scriptCast Remote server to browse rendered episodes.")
-                )
-            }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Design.canvas)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            floatingSearch
+                .padding(.horizontal, Design.Spacing.regular)
+                .padding(.vertical, Design.Spacing.small)
+        }
+        .refreshable {
+            await model.connect(endpoint: endpoint)
         }
         .navigationTitle("Episodes")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    Task { await model.connect(endpoint: endpoint) }
-                } label: {
-                    Label("Refresh episodes", systemImage: "arrow.clockwise")
+            if showsToolbar && usesSystemTabs {
+                EpisodeActionsToolbar(includesSettings: DeviceKind.isDuo)
+                DuoPlaybackToolbar()
+            } else if showsToolbar && pushesTurns {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        model.showsPairing = true
+                    } label: {
+                        Label("Pair device", systemImage: "qrcode")
+                    }
+                    Button {
+                        model.showsSettings = true
+                    } label: {
+                        Label("Settings", systemImage: "gear")
+                    }
                 }
-                .disabled(model.isLoading)
+                DuoPlaybackToolbar()
             }
         }
         .task {
@@ -47,29 +103,102 @@ struct EpisodeList: View {
             }
         }
     }
-}
 
-private struct EpisodeRow: View {
-    let episode: EpisodeSummary
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(episode.title)
-                .font(.scriptCast(.headline, weight: .semibold))
-            HStack(spacing: 12) {
-                Label("\(episode.turnCount) turns", systemImage: "text.bubble")
-                Label(episode.totalMS.durationLabel, systemImage: "clock")
+    @ViewBuilder
+    private var floatingSearch: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: Design.Spacing.medium) {
+                searchField.glassEffect(.regular, in: RoundedRectangle(cornerRadius: Design.Radius.card))
             }
-            .font(.scriptCast(.caption))
-            .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                CountLabel(count: episode.verification.passed, icon: "checkmark.circle.fill", color: .green, label: "passed")
-                CountLabel(count: episode.verification.failed, icon: "xmark.circle.fill", color: .red, label: "failed")
-                CountLabel(count: episode.verification.notVerified, icon: "questionmark.circle.fill", color: .secondary, label: "not verified")
-                CountLabel(count: episode.verification.missingAudio, icon: "speaker.slash.circle.fill", color: .orange, label: "missing audio")
+        } else {
+            searchField.background(Design.glass, in: RoundedRectangle(cornerRadius: Design.Radius.card))
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: Design.Spacing.small) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Design.secondary)
+            TextField("Find an episode", text: $searchText)
+                .font(.scriptCast(.callout))
+                .accessibilityLabel("Find an episode")
+            if !searchText.isEmpty {
+                Button("Clear episode search", systemImage: "xmark.circle.fill") { searchText = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 5)
+        .padding(Design.Spacing.medium)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct EpisodeCard: View {
+    let episode: EpisodeSummary
+    let isSelected: Bool
+    let action: () -> Void
+
+    private var editedLabel: String? {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let fractionalDate = parser.date(from: episode.renderedAt)
+        parser.formatOptions = [.withInternetDateTime]
+        guard let date = fractionalDate ?? parser.date(from: episode.renderedAt) else { return nil }
+        let now = Date()
+        if abs(date.timeIntervalSince(now)) < 7 * 24 * 60 * 60 {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.dateTimeStyle = .named
+            formatter.unitsStyle = .short
+            return formatter.localizedString(for: date, relativeTo: now)
+        }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d MMM"
+        return formatter.string(from: date)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(episode.title)
+                    .font(.scriptCast(.headline, weight: .semibold))
+                    .foregroundStyle(Design.ink)
+
+                HStack(spacing: 6) {
+                    Text("\(episode.turnCount) turns")
+                    Text("·")
+                    Text(episode.totalMS.durationLabel)
+                }
+                .font(.scriptCast(.caption))
+                .foregroundStyle(Design.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+
+                if let editedLabel {
+                    Text("Edited \(editedLabel)")
+                    .font(.scriptCast(.caption2))
+                    .foregroundStyle(Design.secondary)
+                    .lineLimit(1)
+                }
+
+                if episode.audioStaleTurns > 0 {
+                    Text("\(episode.audioStaleTurns) turns out of date")
+                        .font(.scriptCast(.caption2, weight: .semibold))
+                        .foregroundStyle(Design.accent)
+                        .lineLimit(1)
+                }
+            }
+            .padding(Design.Spacing.regular)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: Design.Radius.card)
+                    .fill(isSelected ? Design.tint : Design.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Design.Radius.card)
+                    .stroke(isSelected ? Design.accent : Design.line, lineWidth: isSelected ? 1.5 : 0.5)
+            )
+        }
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(episode.title), \(episode.turnCount) turns, duration \(episode.totalMS.durationLabel)")
     }
@@ -83,6 +212,7 @@ private struct CountLabel: View {
 
     var body: some View {
         Label("\(count)", systemImage: icon)
+            .font(.scriptCast(.caption2))
             .foregroundStyle(color)
             .accessibilityLabel("\(count) \(label)")
     }
