@@ -156,3 +156,81 @@ Checking scriptcast-ui v0.23.1 (/Users/emmanuel/Dev/Tools/scriptCast-w-remote-c/
 Checking scriptcast-remote v0.1.0 (/Users/emmanuel/Dev/Tools/scriptCast-w-remote-c/remote)
 Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.17s
 ```
+
+# Phase D verification notes
+
+All Cargo output is under `remote/logs/`; all Xcode output is under
+`apple/ScriptCastRemote/logs/`. No synthesis command was run and no fixed server
+port was bound.
+
+## Edit save contract
+
+Command:
+
+```sh
+cargo test --manifest-path remote/Cargo.toml --test phase_d
+```
+
+`remote/logs/phase-d-edit-test.log` records the new direct save-path test passing.
+It creates a temporary script, verifies a stale hash leaves its bytes unchanged,
+verifies dropping an existing clip tag is refused, and verifies a successful
+save exactly matches `script::splice`:
+
+```text
+test phase_d_save_path_is_stale_safe_clip_safe_and_byte_exact ... ok
+test result: ok. 1 passed; 0 failed
+```
+
+## Protocol fixtures and target check
+
+Commands:
+
+```sh
+cargo test --manifest-path remote/Cargo.toml --lib
+cargo check --manifest-path remote/Cargo.toml --all-targets
+```
+
+The protocol golden round-trip test passes with all Phase D fixtures, and every
+remote target compiles. Full output is in `phase-d-remote-lib.log` and
+`phase-d-cargo-check.log`.
+
+## Requested Phase A and Phase C integration tests
+
+Command:
+
+```sh
+cargo test --manifest-path remote/Cargo.toml --test phase_a --test phase_c --test phase_d
+```
+
+The managed sandbox still rejects the pre-existing Phase A test's ephemeral
+`127.0.0.1:0` bind with `PermissionDenied`, so Cargo stops before the other test
+executables in this combined invocation. This is recorded in
+`phase-d-cargo-tests.log`. Running Phase C separately reaches the same sandbox
+boundary at its own `127.0.0.1:0` bind; see `phase-d-phase-c.log`. The Phase D
+test passes separately as described above. A `--no-run` invocation successfully
+builds all three requested test executables; see `phase-d-cargo-tests-no-run.log`.
+
+## iOS generic Simulator build
+
+The generic Simulator build and compile-only fixture-test build both succeed
+with DerivedData placed inside the writable workspace:
+
+```sh
+xcodebuild -project apple/ScriptCastRemote/ScriptCastRemote.xcodeproj \
+  -scheme ScriptCastRemote -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath apple/ScriptCastRemote/DerivedData build
+
+xcodebuild -project apple/ScriptCastRemote/ScriptCastRemote.xcodeproj \
+  -scheme ScriptCastRemote -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath apple/ScriptCastRemote/DerivedData build-for-testing
+```
+
+The logs end with `** BUILD SUCCEEDED **` and `** TEST BUILD SUCCEEDED **` in
+`phase-d-build-workspace-derived-data.log` and `phase-d-test-build.log`.
+The initial same-destination invocation using Xcode's default DerivedData path
+was denied by the filesystem sandbox and is retained in `phase-d-build.log`.
+Argent device discovery was also blocked by the sandbox's prohibition on a local
+loopback listener, so no simulator was booted, no app was installed, and no
+runtime UI interaction was attempted.

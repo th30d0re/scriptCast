@@ -12,10 +12,12 @@ use std::{
 
 use crate::{
     AppState,
+    edit::{self, EditErrorKind},
     protocol::{
-        CancelJobBody, Envelope, EpisodeBody, EpisodeSummary, EpisodesBody, ErrorBody, ErrorCode,
-        HelloBody, IncompatibleBody, PROTOCOL, PlanJobBody, PlanRestoreBody, RestoreCheckpointBody,
-        SpeakerBody, StartJobBody, TurnBody, TurnPageBody, TurnsBody, WelcomeBody,
+        CancelJobBody, EditTurnBody, Envelope, EpisodeBody, EpisodeSummary, EpisodesBody,
+        ErrorBody, ErrorCode, GetTurnTextBody, HelloBody, IncompatibleBody, PROTOCOL, PlanJobBody,
+        PlanRestoreBody, RestoreCheckpointBody, SpeakerBody, StartJobBody, TurnBody, TurnPageBody,
+        TurnsBody, WelcomeBody,
     },
     registry::{verification_counts, verification_name},
 };
@@ -111,7 +113,7 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<
                 WelcomeBody {
                     protocol: PROTOCOL,
                     server_version: env!("CARGO_PKG_VERSION").into(),
-                    capabilities: vec!["read".into()],
+                    capabilities: vec!["read".into(), "edit".into()],
                     session_id,
                     audio_token,
                 },
@@ -211,6 +213,43 @@ fn handle(request: Envelope, state: &AppState, session: &mut Session) -> Option<
                 },
             )
         }
+        "get_turn_text" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            let Ok(body) = serde_json::from_value::<GetTurnTextBody>(request.body) else {
+                return Some(error(
+                    id,
+                    ErrorCode::Invalid,
+                    "invalid get_turn_text request",
+                ));
+            };
+            let Some(entry) = state.registry.get(&body.episode_id) else {
+                return Some(error(id, ErrorCode::NotFound, "episode not found"));
+            };
+            match edit::get_turn_text(&entry.id, &entry.episode, body.index) {
+                Ok(body) => Envelope::reply("turn_text", id, body),
+                Err(cause) => return Some(edit_error(id, cause)),
+            }
+        }
+        "edit_turn" => {
+            if session.session_id.is_none() {
+                return Some(error(id, ErrorCode::Invalid, "hello required"));
+            }
+            let Ok(body) = serde_json::from_value::<EditTurnBody>(request.body) else {
+                return Some(error(id, ErrorCode::Invalid, "invalid edit_turn request"));
+            };
+            let Some(entry) = state.registry.get(&body.episode_id) else {
+                return Some(error(id, ErrorCode::NotFound, "episode not found"));
+            };
+            match edit::edit_turn(&entry.id, &entry.episode, body) {
+                Ok(body) => {
+                    let _ = state.registry.rebuild();
+                    Envelope::reply("edit_result", id, body)
+                }
+                Err(cause) => return Some(edit_error(id, cause)),
+            }
+        }
         "plan_job" => {
             if session.session_id.is_none() {
                 return Some(error(id, ErrorCode::Invalid, "hello required"));
@@ -295,6 +334,17 @@ fn error(id: Option<u64>, code: ErrorCode, message: &str) -> Envelope {
             message: message.into(),
         },
     )
+}
+
+fn edit_error(id: Option<u64>, cause: edit::EditError) -> Envelope {
+    let code = match cause.kind {
+        EditErrorKind::Busy => ErrorCode::Busy,
+        EditErrorKind::NotFound => ErrorCode::NotFound,
+        EditErrorKind::Invalid => ErrorCode::Invalid,
+        EditErrorKind::StaleScript => ErrorCode::StaleScript,
+        EditErrorKind::Internal => ErrorCode::Internal,
+    };
+    error(id, code, &cause.message)
 }
 
 fn unique(kind: &str) -> String {

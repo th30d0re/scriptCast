@@ -1,5 +1,6 @@
 pub mod config;
 pub mod control;
+pub mod edit;
 pub mod http;
 pub mod identity;
 pub mod protocol;

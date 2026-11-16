@@ -91,6 +91,31 @@ pub struct TurnsBody {
     pub limit: Option<usize>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GetTurnTextBody {
+    pub episode_id: String,
+    pub index: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TurnTextBody {
+    pub episode_id: String,
+    pub index: usize,
+    pub body: String,
+    pub script_sha256: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EditTurnBody {
+    pub episode_id: String,
+    pub index: usize,
+    pub new_body: String,
+    pub script_sha256: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EditResultBody {
+    pub episode_id: String,
+    pub index: usize,
+    pub script_sha256: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TurnPageBody {
     pub episode_id: String,
     pub offset: usize,
@@ -128,6 +153,7 @@ pub enum ErrorCode {
     Invalid,
     Internal,
     StalePlan,
+    StaleScript,
     Busy,
 }
 

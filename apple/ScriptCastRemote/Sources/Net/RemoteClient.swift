@@ -142,6 +142,34 @@ actor RemoteClient {
         return response.body
     }
 
+    func getTurnText(episodeID: String, index: Int) async throws -> TurnTextBody {
+        let response: Envelope<TurnTextBody> = try await request(
+            type: "get_turn_text",
+            body: GetTurnTextBody(episodeID: episodeID, index: index),
+            expecting: "turn_text"
+        )
+        return response.body
+    }
+
+    func editTurn(
+        episodeID: String,
+        index: Int,
+        newBody: String,
+        scriptSHA256: String
+    ) async throws -> EditResultBody {
+        let response: Envelope<EditResultBody> = try await request(
+            type: "edit_turn",
+            body: EditTurnBody(
+                episodeID: episodeID,
+                index: index,
+                newBody: newBody,
+                scriptSHA256: scriptSHA256
+            ),
+            expecting: "edit_result"
+        )
+        return response.body
+    }
+
     func planJob(episodeID: String, preset: String, turns: [Int] = []) async throws -> JobPlanBody {
         let response: Envelope<JobPlanBody> = try await request(
             type: "plan_job",
