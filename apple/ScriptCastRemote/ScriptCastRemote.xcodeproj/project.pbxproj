@@ -1,0 +1,106 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+        C10000000000000000000001 = {isa = PBXBuildFile; fileRef = C20000000000000000000001; };
+        C10000000000000000000002 = {isa = PBXBuildFile; fileRef = C20000000000000000000002; };
+		A10000000000000000000001 /* ScriptCastRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* ScriptCastRemoteApp.swift */; };
+		A10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* ContentView.swift */; };
+		A10000000000000000000003 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* AppModel.swift */; };
+		A10000000000000000000004 /* Messages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* Messages.swift */; };
+		A10000000000000000000005 /* RemoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* RemoteClient.swift */; };
+		A10000000000000000000006 /* TurnPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* TurnPlayer.swift */; };
+		A10000000000000000000007 /* Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* Design.swift */; };
+		A10000000000000000000008 /* VerificationBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* VerificationBadge.swift */; };
+		A10000000000000000000009 /* EpisodeList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* EpisodeList.swift */; };
+		A1000000000000000000000A /* TurnTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* TurnTable.swift */; };
+		A1000000000000000000000B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* SettingsView.swift */; };
+		A1000000000000000000000C /* ProtocolFixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* ProtocolFixtureTests.swift */; };
+		A1000000000000000000000D /* ScriptCastRemote.app in Embed */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* ScriptCastRemote.app */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A30000000000000000000001 = {isa = PBXContainerItemProxy; containerPortal = A90000000000000000000001 /* Project object */; proxyType = 1; remoteGlobalIDString = A70000000000000000000001; remoteInfo = ScriptCastRemote; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+        C20000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = file; path = "OpenDyslexic3-Regular.ttf"; sourceTree = "<group>"; };
+        C20000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = file; path = "OpenDyslexic3-Bold.ttf"; sourceTree = "<group>"; };
+		A20000000000000000000001 /* ScriptCastRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptCastRemoteApp.swift; sourceTree = "<group>"; };
+		A20000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		A20000000000000000000003 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 /* Messages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Messages.swift; sourceTree = "<group>"; };
+		A20000000000000000000005 /* RemoteClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteClient.swift; sourceTree = "<group>"; };
+		A20000000000000000000006 /* TurnPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurnPlayer.swift; sourceTree = "<group>"; };
+		A20000000000000000000007 /* Design.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design.swift; sourceTree = "<group>"; };
+		A20000000000000000000008 /* VerificationBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerificationBadge.swift; sourceTree = "<group>"; };
+		A20000000000000000000009 /* EpisodeList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeList.swift; sourceTree = "<group>"; };
+		A2000000000000000000000A /* TurnTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurnTable.swift; sourceTree = "<group>"; };
+		A2000000000000000000000B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000C /* ProtocolFixtureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolFixtureTests.swift; sourceTree = "<group>"; };
+		A2000000000000000000000D /* ScriptCastRemote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ScriptCastRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000000000000000000E /* ScriptCastRemoteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ScriptCastRemoteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000000000000000000F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A40000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A40000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A50000000000000000000001 = {isa = PBXGroup; children = (A50000000000000000000002 /* Sources */, A50000000000000000000008 /* Resources */, A50000000000000000000007 /* Tests */, A50000000000000000000009 /* Products */); sourceTree = "<group>"; };
+		A50000000000000000000002 /* Sources */ = {isa = PBXGroup; path = Sources; sourceTree = "<group>"; children = (A20000000000000000000001, A20000000000000000000002, A20000000000000000000003, A50000000000000000000003, A50000000000000000000004, A50000000000000000000005, A50000000000000000000006); };
+		A50000000000000000000003 /* Protocol */ = {isa = PBXGroup; path = Protocol; sourceTree = "<group>"; children = (A20000000000000000000004); };
+		A50000000000000000000004 /* Net */ = {isa = PBXGroup; path = Net; sourceTree = "<group>"; children = (A20000000000000000000005); };
+		A50000000000000000000005 /* Audio */ = {isa = PBXGroup; path = Audio; sourceTree = "<group>"; children = (A20000000000000000000006); };
+		A50000000000000000000006 /* Views */ = {isa = PBXGroup; path = Views; sourceTree = "<group>"; children = (A20000000000000000000007, A20000000000000000000008, A20000000000000000000009, A2000000000000000000000A, A2000000000000000000000B); };
+		A50000000000000000000007 /* Tests */ = {isa = PBXGroup; path = Tests; sourceTree = "<group>"; children = (A2000000000000000000000C); };
+		A50000000000000000000008 /* Resources */ = {isa = PBXGroup; path = Resources; sourceTree = "<group>"; children = (A2000000000000000000000F, C20000000000000000000001, C20000000000000000000002); };
+		A50000000000000000000009 /* Products */ = {isa = PBXGroup; children = (A2000000000000000000000D, A2000000000000000000000E); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A70000000000000000000001 /* ScriptCastRemote */ = {isa = PBXNativeTarget; buildConfigurationList = A80000000000000000000002; buildPhases = (A60000000000000000000001, A40000000000000000000001, A60000000000000000000002); buildRules = (); dependencies = (); name = ScriptCastRemote; productName = ScriptCastRemote; productReference = A2000000000000000000000D; productType = "com.apple.product-type.application"; };
+		A70000000000000000000002 /* ScriptCastRemoteTests */ = {isa = PBXNativeTarget; buildConfigurationList = A80000000000000000000003; buildPhases = (A60000000000000000000003, A40000000000000000000002, A60000000000000000000004); buildRules = (); dependencies = (A30000000000000000000002); name = ScriptCastRemoteTests; productName = ScriptCastRemoteTests; productReference = A2000000000000000000000E; productType = "com.apple.product-type.bundle.unit-test"; };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A90000000000000000000001 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2720; LastUpgradeCheck = 2720; TargetAttributes = {A70000000000000000000001 = {CreatedOnToolsVersion = 27.2; }; A70000000000000000000002 = {CreatedOnToolsVersion = 27.2; TestTargetID = A70000000000000000000001; };};}; buildConfigurationList = A80000000000000000000001; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A50000000000000000000001; productRefGroup = A50000000000000000000009; projectDirPath = ""; projectRoot = ""; targets = (A70000000000000000000001, A70000000000000000000002); };
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A60000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (C10000000000000000000001, C10000000000000000000002); runOnlyForDeploymentPostprocessing = 0; };
+		A60000000000000000000004 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A60000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006, A10000000000000000000007, A10000000000000000000008, A10000000000000000000009, A1000000000000000000000A, A1000000000000000000000B); runOnlyForDeploymentPostprocessing = 0; };
+		A60000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A1000000000000000000000C); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A30000000000000000000002 = {isa = PBXTargetDependency; target = A70000000000000000000001; targetProxy = A30000000000000000000001; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		B10000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; SWIFT_VERSION = 6.0;}; name = Debug; };
+		B10000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_VERSION = 6.0;}; name = Release; };
+		B10000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; CURRENT_PROJECT_VERSION = 1; ENABLE_TESTABILITY = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 18.0; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = app.scriptcast.remote; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Debug; };
+		B10000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 18.0; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = app.scriptcast.remote; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Release; };
+		B10000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = app.scriptcast.remote.tests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ScriptCastRemote.app/ScriptCastRemote";}; name = Debug; };
+		B10000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = app.scriptcast.remote.tests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ScriptCastRemote.app/ScriptCastRemote";}; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A80000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000001, B10000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A80000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000003, B10000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A80000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000005, B10000000000000000000006); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = A90000000000000000000001 /* Project object */;
+}
