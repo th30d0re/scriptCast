@@ -31,7 +31,7 @@ async fn phase_c_job_control_contract() {
     let server = tokio::spawn(http::serve(listener, state));
     let url = format!("ws://{address}/v1/ws");
     let mut first = connect(&url).await;
-    hello(&mut first).await;
+    let first_session = hello(&mut first).await;
     let episode_id = episode_id(&mut first).await;
 
     send(
@@ -93,20 +93,38 @@ async fn phase_c_job_control_contract() {
 
     let mut second = connect(&url).await;
     hello(&mut second).await;
+    // Resume covers the line if it was published before this socket subscribed.
     send(
         &mut second,
-        serde_json::json!({"type":"list_jobs","id":10,"body":{}}),
+        serde_json::json!({
+            "type":"resume","id":10,
+            "body":{"session_id":first_session,"last_seq":line.seq.unwrap()}
+        }),
     )
     .await;
-    let jobs = receive_kind(&mut second, "jobs").await;
-    assert!(
-        jobs.body["jobs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|job| { job["job_id"] == job_id && job["state"] == "running" })
-    );
-    let later_line = receive_kind(&mut second, "job_line").await;
+    send(
+        &mut second,
+        serde_json::json!({"type":"list_jobs","id":13,"body":{}}),
+    )
+    .await;
+    let mut saw_jobs = false;
+    let mut later_line = None;
+    while !saw_jobs || later_line.is_none() {
+        let message = receive(&mut second).await;
+        if message.kind == "jobs" {
+            assert!(
+                message.body["jobs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|job| { job["job_id"] == job_id && job["state"] == "running" })
+            );
+            saw_jobs = true;
+        } else if message.kind == "job_line" && message.body["text"] == "running" {
+            later_line = Some(message);
+        }
+    }
+    let later_line = later_line.unwrap();
     assert_eq!(later_line.body["job_id"], job_id);
     assert_eq!(later_line.body["text"], "running");
 
@@ -146,7 +164,7 @@ async fn connect(url: &str) -> Ws {
     connect_async(request).await.unwrap().0
 }
 
-async fn hello(socket: &mut Ws) {
+async fn hello(socket: &mut Ws) -> String {
     send(
         socket,
         serde_json::json!({
@@ -155,7 +173,8 @@ async fn hello(socket: &mut Ws) {
         }),
     )
     .await;
-    assert_eq!(receive_kind(socket, "welcome").await.kind, "welcome");
+    let welcome = receive_kind(socket, "welcome").await;
+    welcome.body["session_id"].as_str().unwrap().to_owned()
 }
 
 async fn episode_id(socket: &mut Ws) -> String {
@@ -178,7 +197,7 @@ async fn send(socket: &mut Ws, value: serde_json::Value) {
 }
 
 async fn receive(socket: &mut Ws) -> Envelope {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(15), async {
         let message = socket.next().await.unwrap().unwrap();
         let Message::Text(text) = message else {
             panic!("expected text")

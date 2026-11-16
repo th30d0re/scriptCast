@@ -24,6 +24,8 @@ final class ProtocolFixtureTests: XCTestCase {
             switch header.messageType {
             case "hello": _ = try decode(HelloBody.self, data)
             case "welcome": _ = try decode(WelcomeBody.self, data)
+            case "resume": _ = try decode(ResumeBody.self, data)
+            case "replay_gap": _ = try decode(ReplayGapBody.self, data)
             case "list_episodes": _ = try decode(ListEpisodesBody.self, data)
             case "episodes": _ = try decode(EpisodesBody.self, data)
             case "open_episode": _ = try decode(OpenEpisodeBody.self, data)

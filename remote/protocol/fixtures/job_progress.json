@@ -1,1 +1,1 @@
-{"type":"job_progress","body":{"job_id":"job-1","event":{"type":"turn_done","turn":1}}}
+{"type":"job_progress","seq":2,"body":{"job_id":"job-1","event":{"type":"turn_done","turn":1}}}

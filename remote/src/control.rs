@@ -10,7 +10,7 @@ use scriptcast_ui::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
@@ -63,13 +63,25 @@ struct Data {
     jobs: HashMap<String, RunningJob>,
 }
 
+struct EventRing {
+    events: VecDeque<Envelope>,
+    capacity: usize,
+    dropped: bool,
+    next_seq: u64,
+}
+
+pub enum Replay {
+    Events(Vec<Envelope>),
+    Gap,
+}
+
 #[derive(Clone)]
 pub struct Control {
     data: Arc<Mutex<Data>>,
     events: broadcast::Sender<Envelope>,
     registry: Registry,
     program_override: Option<ProgramOverride>,
-    seq: Arc<AtomicU64>,
+    ring: Arc<Mutex<EventRing>>,
 }
 
 impl Control {
@@ -78,18 +90,52 @@ impl Control {
         ring_events: usize,
         program_override: Option<ProgramOverride>,
     ) -> Self {
+        let ring_events = ring_events.max(1);
         let (events, _) = broadcast::channel(ring_events.max(16));
         Self {
             data: Arc::new(Mutex::new(Data::default())),
             events,
             registry,
             program_override,
-            seq: Arc::new(AtomicU64::new(1)),
+            ring: Arc::new(Mutex::new(EventRing {
+                events: VecDeque::with_capacity(ring_events),
+                capacity: ring_events,
+                dropped: false,
+                next_seq: 1,
+            })),
         }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Envelope> {
         self.events.subscribe()
+    }
+
+    pub fn replay_after(&self, last_seq: u64) -> Replay {
+        let ring = self.ring.lock().expect("event ring lock poisoned");
+        if ring.dropped
+            && ring
+                .events
+                .front()
+                .and_then(|event| event.seq)
+                .is_some_and(|oldest| last_seq.saturating_add(1) < oldest)
+        {
+            return Replay::Gap;
+        }
+        Replay::Events(
+            ring.events
+                .iter()
+                .filter(|event| event.seq.is_some_and(|seq| seq > last_seq))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    pub fn latest_seq(&self) -> u64 {
+        self.ring
+            .lock()
+            .expect("event ring lock poisoned")
+            .next_seq
+            .saturating_sub(1)
     }
 
     pub fn plan_job(&self, id: Option<u64>, body: PlanJobBody) -> Envelope {
@@ -294,22 +340,27 @@ impl Control {
     }
 
     fn publish_line(&self, job_id: &str, stream: Stream, text: String) {
-        let seq = self.seq.fetch_add(1, Ordering::Relaxed);
-        let mut envelope = Envelope::reply(
+        self.publish(
             "job_line",
-            None,
             serde_json::json!({
                 "job_id": job_id,
                 "stream": match stream { Stream::Stdout => "stdout", Stream::Stderr => "stderr" },
                 "text": text,
             }),
         );
-        envelope.seq = Some(seq);
-        let _ = self.events.send(envelope);
     }
 
     fn publish(&self, kind: &str, body: serde_json::Value) {
-        let _ = self.events.send(Envelope::reply(kind, None, body));
+        let mut ring = self.ring.lock().expect("event ring lock poisoned");
+        let mut envelope = Envelope::reply(kind, None, body);
+        envelope.seq = Some(ring.next_seq);
+        ring.next_seq += 1;
+        if ring.events.len() == ring.capacity {
+            ring.events.pop_front();
+            ring.dropped = true;
+        }
+        ring.events.push_back(envelope.clone());
+        let _ = self.events.send(envelope);
     }
 
     pub fn cancel_job(&self, id: Option<u64>, job_id: &str) -> Option<Envelope> {
@@ -577,6 +628,32 @@ fn unique(prefix: &str) -> String {
         .unwrap_or_default()
         .as_nanos();
     format!("{prefix}-{nanos:x}-{count:x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Control, Replay};
+    use crate::registry::Registry;
+    use std::path::PathBuf;
+
+    #[test]
+    fn replay_ring_is_ordered_and_reports_a_dropped_gap() {
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/tests/fixtures");
+        let registry = Registry::new(&[fixtures.to_string_lossy().into_owned()]).unwrap();
+        let control = Control::new(registry, 2, None);
+        control.publish("job_line", serde_json::json!({"value": 1}));
+        control.publish("job_progress", serde_json::json!({"value": 2}));
+        control.publish("job_exited", serde_json::json!({"value": 3}));
+
+        assert!(matches!(control.replay_after(0), Replay::Gap));
+        let Replay::Events(events) = control.replay_after(1) else {
+            panic!("sequence immediately before the retained ring must replay")
+        };
+        assert_eq!(
+            events.iter().map(|event| event.seq).collect::<Vec<_>>(),
+            vec![Some(2), Some(3)]
+        );
+    }
 }
 
 fn error(id: Option<u64>, code: ErrorCode, message: &str) -> Envelope {

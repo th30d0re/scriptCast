@@ -6,6 +6,7 @@ enum RemoteEvent: Sendable {
     case jobProgress(JobProgressBody)
     case jobExited(JobExitedBody)
     case episodeChanged(EpisodeChangedBody)
+    case replayGap(ReplayGapBody)
     case error(ErrorBody)
 }
 
@@ -26,11 +27,11 @@ actor RemoteClient {
 
         var errorDescription: String? {
             switch self {
-            case .invalidEndpoint: "The endpoint is not a valid WebSocket URL."
+            case .invalidEndpoint: "Mac unreachable"
             case .notConnected: "Not connected to scriptCast Remote."
             case .unexpectedReply(let type): "Unexpected server reply: \(type)."
             case .incompatible(let min, let max): "Server supports protocol \(min)…\(max), not protocol 1."
-            case .server(let code, let message): "\(message) (\(code))"
+            case .server(let code, let message): code == "connection" ? message : "\(message) (\(code))"
             }
         }
     }
@@ -47,6 +48,17 @@ actor RemoteClient {
     private var currentState: ConnectionState = .disconnected
     private var nextID = 1
     private var endpoint: URL?
+    private var appVersion = ""
+    private var device = ""
+    private var sessionID: String?
+    private var lastSeq = 0
+    private var heldEvents: [(seq: Int, data: Data)] = []
+    private var resumeInFlight = false
+    private var jumpToNextSeq = false
+    private var reconnectTask: Task<Void, Never>?
+    private var pingTask: Task<Void, Never>?
+    private var intentionallyDisconnected = false
+    private var socketReady = false
     private(set) var audioToken: String?
 
     init() {
@@ -65,7 +77,8 @@ actor RemoteClient {
     }
 
     func connect(endpoint endpointString: String, appVersion: String, device: String) async throws -> WelcomeBody {
-        disconnect()
+        intentionallyDisconnected = true
+        tearDownConnection(state: nil)
         guard let url = URL(string: endpointString),
               ["ws", "wss"].contains(url.scheme?.lowercased() ?? ""),
               url.host != nil else {
@@ -73,7 +86,26 @@ actor RemoteClient {
         }
 
         endpoint = url
+        self.appVersion = appVersion
+        self.device = device
+        sessionID = nil
+        lastSeq = 0
+        heldEvents.removeAll()
+        resumeInFlight = false
+        jumpToNextSeq = false
+        intentionallyDisconnected = false
+        return try await establishConnection(isReconnect: false)
+    }
+
+    private func establishConnection(isReconnect: Bool) async throws -> WelcomeBody {
+        guard let url = endpoint else { throw ClientError.invalidEndpoint }
+        // Stay in `.connecting` while the attempt is in progress. Publishing
+        // `.failed` here makes `waitUntilReady` throw before the socket exists,
+        // so a reconnect could never succeed. The drop itself already published
+        // "Reconnecting" / "Mac unreachable" / "Not your tailnet login".
         publish(.connecting)
+        socketReady = false
+        if isReconnect { resumeInFlight = true }
 
         let webSocket = NWProtocolWebSocket.Options()
         webSocket.autoReplyPing = true
@@ -82,14 +114,14 @@ actor RemoteClient {
             : NWParameters(tls: nil)
         parameters.defaultProtocolStack.applicationProtocols.insert(webSocket, at: 0)
 
-        let connection = NWConnection(to: .url(url), using: parameters)
-        self.connection = connection
-        connection.stateUpdateHandler = { [weak self, weak connection] state in
-            guard let connection else { return }
-            Task { await self?.handleConnectionState(state, from: connection) }
+        let newConnection = NWConnection(to: .url(url), using: parameters)
+        connection = newConnection
+        newConnection.stateUpdateHandler = { [weak self, weak newConnection] state in
+            guard let newConnection else { return }
+            Task { await self?.handleConnectionState(state, from: newConnection) }
         }
-        connection.start(queue: DispatchQueue(label: "app.scriptcast.remote.websocket"))
-        receiveNext(on: connection)
+        newConnection.start(queue: DispatchQueue(label: "app.scriptcast.remote.websocket"))
+        receiveNext(on: newConnection)
 
         try await waitUntilReady()
         let welcome: Envelope<WelcomeBody> = try await request(
@@ -101,18 +133,31 @@ actor RemoteClient {
             throw ClientError.incompatible(welcome.body.protocol, welcome.body.protocol)
         }
         audioToken = welcome.body.audioToken
+        if isReconnect, let previousSession = sessionID {
+            do {
+                try await sendOnly(
+                    type: "resume",
+                    body: ResumeBody(sessionID: previousSession, lastSeq: lastSeq)
+                )
+            } catch {
+                resumeInFlight = false
+                heldEvents.removeAll()
+                throw error
+            }
+        }
+        sessionID = welcome.body.sessionID
+        resumeInFlight = false
+        drainHeldEvents()
+        startPingLoop(for: newConnection)
+        publish(.connected)
         return welcome.body
     }
 
     func disconnect() {
-        let oldConnection = connection
-        connection = nil
-        oldConnection?.cancel()
-        publish(.disconnected)
-        connection = nil
-        audioToken = nil
-        failPending(with: ClientError.notConnected)
-        stateContinuation.yield(.disconnected)
+        intentionallyDisconnected = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        tearDownConnection(state: .disconnected)
     }
 
     func listEpisodes() async throws -> [EpisodeSummary] {
@@ -289,6 +334,7 @@ actor RemoteClient {
     }
 
     private func waitUntilReady() async throws {
+        if socketReady { return }
         switch currentState {
         case .connected:
             return
@@ -296,10 +342,15 @@ actor RemoteClient {
             throw ClientError.server("connection", message)
         case .connecting, .disconnected:
             try await withCheckedThrowingContinuation { continuation in
-                readyContinuation = continuation
+                if socketReady {
+                    continuation.resume()
+                } else if case .failed(let message) = currentState {
+                    continuation.resume(throwing: ClientError.server("connection", message))
+                } else {
+                    readyContinuation = continuation
+                }
             }
         }
-        throw ClientError.notConnected
     }
 
     private func receiveNext(on connection: NWConnection) {
@@ -324,6 +375,69 @@ actor RemoteClient {
             continuation.resume(returning: data)
             return
         }
+        if header.messageType == "replay_gap" {
+            heldEvents.removeAll()
+            jumpToNextSeq = true
+            resumeInFlight = false
+        }
+        if ["job_line", "job_progress", "job_exited", "episode_changed"].contains(header.messageType),
+           let seq = header.seq {
+            holdOrDeliver(seq: seq, data: data, header: header)
+            return
+        }
+        deliver(data, header: header)
+    }
+
+    /// Events can arrive out of order across a resume: a live line newer than
+    /// `lastSeq` may land before the replay of the hole. Hold those until the
+    /// missing sequence numbers show up, and after `replay_gap` take the next
+    /// sequence as the new baseline instead of applying a partial replay.
+    private func holdOrDeliver(seq: Int, data: Data, header: MessageHeader) {
+        if jumpToNextSeq {
+            jumpToNextSeq = false
+            lastSeq = seq
+            deliver(data, header: header)
+            drainHeldEvents()
+            return
+        }
+        if seq <= lastSeq { return }
+        // A new session has no cursor yet. The first live event may not be seq 1.
+        if lastSeq == 0 && !resumeInFlight {
+            lastSeq = seq
+            deliver(data, header: header)
+            drainHeldEvents()
+            return
+        }
+        if resumeInFlight || seq > lastSeq + 1 {
+            heldEvents.append((seq, data))
+            if !resumeInFlight { drainHeldEvents() }
+            return
+        }
+        lastSeq = seq
+        deliver(data, header: header)
+        drainHeldEvents()
+    }
+
+    private func drainHeldEvents() {
+        guard !resumeInFlight else { return }
+        var progressed = true
+        while progressed {
+            progressed = false
+            heldEvents.sort { $0.seq < $1.seq }
+            heldEvents.removeAll { $0.seq <= lastSeq }
+            guard let next = heldEvents.first else { return }
+            if jumpToNextSeq || next.seq == lastSeq + 1 {
+                jumpToNextSeq = false
+                heldEvents.removeFirst()
+                lastSeq = next.seq
+                guard let header = try? JSONDecoder().decode(MessageHeader.self, from: next.data) else { continue }
+                deliver(next.data, header: header)
+                progressed = true
+            }
+        }
+    }
+
+    private func deliver(_ data: Data, header: MessageHeader) {
         let decoder = JSONDecoder()
         switch header.messageType {
         case "job_line":
@@ -342,6 +456,10 @@ actor RemoteClient {
             if let value = try? decoder.decode(Envelope<EpisodeChangedBody>.self, from: data) {
                 eventContinuation.yield(.episodeChanged(value.body))
             }
+        case "replay_gap":
+            if let value = try? decoder.decode(Envelope<ReplayGapBody>.self, from: data) {
+                eventContinuation.yield(.replayGap(value.body))
+            }
         case "error":
             if let value = try? decoder.decode(Envelope<ErrorBody>.self, from: data) {
                 eventContinuation.yield(.error(value.body))
@@ -351,29 +469,29 @@ actor RemoteClient {
         }
     }
 
-    private func handleConnectionState(_ state: NWConnection.State, from source: NWConnection) {
+    private func handleConnectionState(_ state: NWConnection.State, from source: NWConnection) async {
         guard source === connection else { return }
         switch state {
         case .setup, .preparing:
-            publish(.connecting)
+            break
         case .ready:
-            publish(.connected)
+            socketReady = true
+            readyContinuation?.resume()
+            readyContinuation = nil
         case .failed(let error):
-            publish(.failed(error.localizedDescription))
-            failPending(with: error)
+            await connectionDropped(error, source: source)
         case .cancelled:
-            publish(.disconnected)
-            failPending(with: ClientError.notConnected)
+            if !intentionallyDisconnected { await connectionDropped(ClientError.notConnected, source: source) }
         case .waiting(let error):
-            publish(.failed(error.localizedDescription))
+            await connectionDropped(error, source: source)
         @unknown default:
-            publish(.failed("Unknown connection state"))
+            await connectionDropped(ClientError.notConnected, source: source)
         }
     }
 
-    private func handleReceiveError(_ error: NWError) {
-        publish(.failed(error.localizedDescription))
-        failPending(with: error)
+    private func handleReceiveError(_ error: NWError) async {
+        guard let connection else { return }
+        await connectionDropped(error, source: connection)
     }
 
     private func publish(_ state: ConnectionState) {
@@ -402,5 +520,151 @@ actor RemoteClient {
         let continuations = pending.values
         pending.removeAll()
         continuations.forEach { $0.resume(throwing: error) }
+    }
+
+    private func connectionDropped(_ error: Error, source: NWConnection) async {
+        guard source === connection, !intentionallyDisconnected else { return }
+        let message = await connectionMessage(for: error)
+        tearDownConnection(state: .failed(message))
+        scheduleReconnect()
+    }
+
+    private func connectionMessage(for error: Error) async -> String {
+        if isUnresolved(error) { return "Mac unreachable" }
+        switch await healthProbe() {
+        case .unresolved:
+            return "Mac unreachable"
+        case .status(403):
+            return "Not your tailnet login"
+        case .status, .other:
+            break
+        }
+        if String(describing: error).contains("403") { return "Not your tailnet login" }
+        return "Reconnecting"
+    }
+
+    private enum HealthProbe {
+        case status(Int)
+        case unresolved
+        case other
+    }
+
+    private func isUnresolved(_ error: Error) -> Bool {
+        if let networkError = error as? NWError, case .dns = networkError { return true }
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .cannotFindHost, .dnsLookupFailed:
+                return true
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    /// Network.framework does not surface the HTTP status of a failed WebSocket
+    /// upgrade, so a rejected login looks like any other drop. Probe the health
+    /// route on the same host: Tailscale Serve adds the identity header, and the
+    /// daemon answers 403 before the route when the login is not the owner's.
+    private func healthProbe() async -> HealthProbe {
+        guard let endpoint else { return .other }
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
+        switch endpoint.scheme?.lowercased() {
+        case "wss": components?.scheme = "https"
+        case "ws": components?.scheme = "http"
+        default: return .other
+        }
+        let suffix = "/v1/ws"
+        let path = components?.path ?? ""
+        let base = path.hasSuffix(suffix) ? String(path.dropLast(suffix.count)) : path
+        components?.path = base + "/v1/health"
+        components?.query = nil
+        guard let url = components?.url else { return .other }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 4
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { return .other }
+            return .status(status)
+        } catch {
+            return isUnresolved(error) ? .unresolved : .other
+        }
+    }
+
+    private func scheduleReconnect() {
+        guard reconnectTask == nil, !intentionallyDisconnected else { return }
+        reconnectTask = Task { [weak self] in
+            await self?.runReconnectLoop()
+        }
+    }
+
+    private func runReconnectLoop() async {
+        var delay: UInt64 = 1
+        while !Task.isCancelled {
+            let jitter = Double.random(in: 0.8...1.2)
+            try? await Task.sleep(for: .seconds(Double(delay) * jitter))
+            guard !Task.isCancelled else { return }
+            do {
+                _ = try await establishConnection(isReconnect: true)
+                reconnectTask = nil
+                return
+            } catch let error as ClientError {
+                if case .incompatible = error {
+                    publish(.failed(error.localizedDescription))
+                    reconnectTask = nil
+                    return
+                }
+                if case .server("connection", let message) = error {
+                    publish(.failed(message))
+                } else if case .invalidEndpoint = error {
+                    publish(.failed("Mac unreachable"))
+                    reconnectTask = nil
+                    return
+                } else {
+                    publish(.failed(await connectionMessage(for: error)))
+                }
+            } catch {
+                publish(.failed(await connectionMessage(for: error)))
+            }
+            delay = min(delay * 2, 30)
+        }
+    }
+
+    private func startPingLoop(for source: NWConnection) {
+        pingTask?.cancel()
+        pingTask = Task { [weak self, weak source] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled, let self, let source else { return }
+                await self.sendPing(on: source)
+            }
+        }
+    }
+
+    private func sendPing(on source: NWConnection) {
+        guard source === connection else { return }
+        let metadata = NWProtocolWebSocket.Metadata(opcode: .ping)
+        let context = NWConnection.ContentContext(identifier: "keepalive-ping", metadata: [metadata])
+        source.send(content: nil, contentContext: context, isComplete: true, completion: .contentProcessed { [weak self, weak source] error in
+            guard let error, let source else { return }
+            Task { await self?.connectionDropped(error, source: source) }
+        })
+    }
+
+    private func tearDownConnection(state: ConnectionState?) {
+        pingTask?.cancel()
+        pingTask = nil
+        socketReady = false
+        resumeInFlight = false
+        heldEvents.removeAll()
+        readyContinuation?.resume(throwing: ClientError.notConnected)
+        readyContinuation = nil
+        let oldConnection = connection
+        connection = nil
+        oldConnection?.stateUpdateHandler = nil
+        oldConnection?.cancel()
+        audioToken = nil
+        failPending(with: ClientError.notConnected)
+        if let state { publish(state) }
     }
 }

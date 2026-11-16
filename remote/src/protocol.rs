@@ -39,6 +39,11 @@ pub struct WelcomeBody {
     pub audio_token: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResumeBody {
+    pub session_id: String,
+    pub last_seq: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IncompatibleBody {
     pub min: u64,
     pub max: u64,

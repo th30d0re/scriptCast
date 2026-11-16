@@ -18,6 +18,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub registry: Registry,
     pub tokens: session::TokenStore,
+    pub sessions: session::SessionStore,
     pub control: control::Control,
 }
 
@@ -29,6 +30,7 @@ impl AppState {
             config: Arc::new(config),
             registry,
             tokens: session::TokenStore::default(),
+            sessions: session::SessionStore::default(),
             control,
         })
     }
@@ -52,6 +54,7 @@ impl AppState {
             config: Arc::new(config),
             registry,
             tokens: session::TokenStore::default(),
+            sessions: session::SessionStore::default(),
             control,
         })
     }

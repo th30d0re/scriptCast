@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MediaPlayer
 
 @MainActor
 final class TurnPlayer: ObservableObject {
@@ -16,6 +17,7 @@ final class TurnPlayer: ObservableObject {
     private var playbackTask: Task<Void, Never>?
 
     init() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         endTask = Task { [weak self] in
             for await notification in NotificationCenter.default.notifications(named: .AVPlayerItemDidPlayToEndTime) {
                 guard !Task.isCancelled else { return }
@@ -57,6 +59,7 @@ final class TurnPlayer: ObservableObject {
         playbackTask?.cancel()
         player.pause()
         isPlaying = false
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     func next() {
@@ -84,12 +87,14 @@ final class TurnPlayer: ObservableObject {
         guard let turn = turns.first(where: { $0.id == currentTurnID }),
               let episodeID,
               let urlProvider else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
         if loadedTurnID == turn.id {
             if player.currentTime() >= player.currentItem?.duration ?? .positiveInfinity {
                 player.seek(to: .zero)
             }
             player.play()
             isPlaying = true
+            updateNowPlaying(for: turn)
             return
         }
         playbackTask?.cancel()
@@ -101,6 +106,14 @@ final class TurnPlayer: ObservableObject {
             loadedTurnID = turn.id
             player.play()
             isPlaying = true
+            updateNowPlaying(for: turn)
         }
+    }
+
+    private func updateNowPlaying(for turn: Turn) {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: turn.text,
+            MPMediaItemPropertyArtist: turn.speaker
+        ]
     }
 }
