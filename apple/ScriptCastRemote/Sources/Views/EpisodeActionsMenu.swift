@@ -72,9 +72,15 @@ struct EpisodeActionsToolbar: ToolbarContent {
 }
 
 /// Play/pause and skip-forward 15 for the Duo system vertical bar (near tabs).
+/// Folded portrait: play/pause only (no +15).
 struct DuoPlaybackToolbar: ToolbarContent {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: TurnPlayer
+    @Environment(\.postureContext) private var postureContext
+
+    private var isFoldedPortrait: Bool {
+        postureContext.posture == .folded
+    }
 
     var body: some ToolbarContent {
         if DeviceKind.isDuo, model.episode != nil, player.currentTurnID != nil {
@@ -82,8 +88,10 @@ struct DuoPlaybackToolbar: ToolbarContent {
                 Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
                     player.toggle()
                 }
-                Button("Skip forward 15 seconds", systemImage: "15.arrow.trianglehead.clockwise") {
-                    player.skip(seconds: 15)
+                if !isFoldedPortrait {
+                    Button("Skip forward 15 seconds", systemImage: "15.arrow.trianglehead.clockwise") {
+                        player.skip(seconds: 15)
+                    }
                 }
             }
         }

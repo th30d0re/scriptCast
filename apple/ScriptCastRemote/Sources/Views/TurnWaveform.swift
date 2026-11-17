@@ -39,10 +39,14 @@ enum TurnWaveform {
             do {
                 let fileURL = try await download(url: url, turnID: turnID)
                 let decoded = try await Task.detached(priority: .utility) {
-                    try Self.decode(fileURL: fileURL, peakCount: maxCachedPeaks)
+                    let decoded = try Self.decode(fileURL: fileURL, peakCount: maxCachedPeaks)
+                    // FFT strip off the main thread, cached per turn.
+                    let strip = Self.precomputeSpectrogramStrip(audio: decoded.audio)
+                    return (decoded, strip)
                 }.value
-                cache.peaks[turnID] = decoded.peaks
-                cache.audio[turnID] = decoded.audio
+                cache.peaks[turnID] = decoded.0.peaks
+                cache.audio[turnID] = decoded.0.audio
+                cache.spectrogramStrips[turnID] = decoded.1
             } catch {
                 // Leave cache empty; views keep the flat placeholder.
             }
@@ -53,7 +57,37 @@ enum TurnWaveform {
     }
 
     /// Magnitude spectrum (~64 bins) for the window at `time` seconds. Values 0…1.
+    /// Prefers the per-turn strip computed off the main thread during `load`.
+    @MainActor
+    static func spectrogramColumn(turnID: String, audio: AudioBuffer, at time: Double) -> [Float] {
+        if let strip = cache.spectrogramStrips[turnID], !strip.isEmpty {
+            let index = max(0, min(strip.count - 1, Int((time * spectrogramColumnRate).rounded(.down))))
+            return strip[index]
+        }
+        return computeSpectrogramColumn(audio: audio, at: time)
+    }
+
+    /// Magnitude spectrum (~64 bins) for the window at `time` seconds. Values 0…1.
     nonisolated static func spectrogramColumn(audio: AudioBuffer, at time: Double) -> [Float] {
+        computeSpectrogramColumn(audio: audio, at: time)
+    }
+
+    private static let spectrogramColumnRate: Double = 12
+
+    /// Precompute ~12 columns/sec off the main thread when a turn WAV is decoded.
+    nonisolated private static func precomputeSpectrogramStrip(audio: AudioBuffer) -> [[Float]] {
+        guard audio.sampleRate > 0, !audio.samples.isEmpty else { return [] }
+        let duration = Double(audio.samples.count) / audio.sampleRate
+        let count = max(1, Int(ceil(duration * spectrogramColumnRate)) + 1)
+        var strip: [[Float]] = []
+        strip.reserveCapacity(count)
+        for index in 0..<count {
+            strip.append(computeSpectrogramColumn(audio: audio, at: Double(index) / spectrogramColumnRate))
+        }
+        return strip
+    }
+
+    nonisolated private static func computeSpectrogramColumn(audio: AudioBuffer, at time: Double) -> [Float] {
         let binCount = spectrogramBins
         let fftSize = binCount * 2
         guard audio.sampleRate > 0, !audio.samples.isEmpty else {
@@ -195,6 +229,8 @@ enum TurnWaveform {
     private final class Cache {
         var peaks: [String: [Float]] = [:]
         var audio: [String: AudioBuffer] = [:]
+        /// FFT columns at `spectrogramColumnRate` Hz, built off the main thread during load.
+        var spectrogramStrips: [String: [[Float]]] = [:]
         var tasks: [String: Task<Void, Never>] = [:]
     }
 }

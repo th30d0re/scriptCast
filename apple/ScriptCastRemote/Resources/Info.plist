@@ -32,7 +32,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>scriptCast uses the camera only to light the inner screen in tent mode. Nothing is recorded.</string>
+	<string>scriptCast uses the camera to scan the pairing QR code, and in tent mode to light the inner screen. Nothing is recorded.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>OpenDyslexic3-Regular.ttf</string>

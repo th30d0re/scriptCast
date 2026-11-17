@@ -6,12 +6,17 @@ struct SpectrogramBackdrop: View {
     var isPlaying: Bool
     var style: Style = .backdrop
     var audioURL: URL? = nil
+    /// When true (expanded player), show a plain dark gradient first and fade the
+    /// spectrogram in after the zoom transition (~0.25 s).
+    var deferSpectrogramReveal = false
 
     enum Style { case backdrop, tentBright }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var sampleDate = Date()
     @State private var audio: TurnWaveform.AudioBuffer?
+    @State private var showSpectrogram = false
+    @State private var spectrogramTurnID = ""
 
     private var seed: Double {
         let hash = turnID.utf8.reduce(UInt64(14_695_981_039_346_656_037)) {
@@ -20,7 +25,63 @@ struct SpectrogramBackdrop: View {
         return Double(hash % 10_000) / 100
     }
 
+    private var plainDarkGradient: some View {
+        LinearGradient(
+            colors: [
+                Color(red: 0.02, green: 0.05, blue: 0.12),
+                Color(red: 0.01, green: 0.02, blue: 0.06),
+                Color.black
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
     var body: some View {
+        ZStack {
+            if style == .backdrop {
+                plainDarkGradient
+            } else {
+                Color.black
+            }
+
+            if showSpectrogram || !deferSpectrogramReveal {
+                spectrogramLayer
+                    .transition(.opacity)
+            }
+        }
+        .background(style == .tentBright ? Color.black : Color(red: 0.015, green: 0.035, blue: 0.09))
+        .overlay { if style == .backdrop { Design.playerShade } }
+        .onChange(of: playbackTime) { _, _ in sampleDate = .now }
+        .onChange(of: turnID) { _, _ in
+            sampleDate = .now
+            if deferSpectrogramReveal {
+                showSpectrogram = false
+            }
+        }
+        .task(id: turnID) {
+            if style == .tentBright {
+                // Decode + FFT strip off the main actor (TurnWaveform.load uses Task.detached).
+                await TurnWaveform.load(turnID: turnID, url: audioURL)
+                audio = TurnWaveform.audio(turnID: turnID)
+                spectrogramTurnID = turnID
+            }
+            if deferSpectrogramReveal {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeIn(duration: 0.25)) {
+                    showSpectrogram = true
+                }
+            } else {
+                showSpectrogram = true
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var spectrogramLayer: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !isPlaying || reduceMotion || scenePhase != .active)) { timeline in
             let interpolation = isPlaying && !reduceMotion ? min(max(timeline.date.timeIntervalSince(sampleDate), 0), 0.1) : 0
             let time = reduceMotion ? 0 : playbackTime + interpolation
@@ -38,17 +99,6 @@ struct SpectrogramBackdrop: View {
                     }
             }
         }
-        .background(style == .tentBright ? Color.black : Color(red: 0.015, green: 0.035, blue: 0.09))
-        .overlay { if style == .backdrop { Design.playerShade } }
-        .onChange(of: playbackTime) { _, _ in sampleDate = .now }
-        .onChange(of: turnID) { _, _ in sampleDate = .now }
-        .task(id: turnID) {
-            guard style == .tentBright else { return }
-            await TurnWaveform.load(turnID: turnID, url: audioURL)
-            audio = TurnWaveform.audio(turnID: turnID)
-        }
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
     }
 
     /// Unblurred high-contrast spectrogram from the turn WAV (tent surface light).
@@ -62,7 +112,12 @@ struct SpectrogramBackdrop: View {
             let fraction = scroll - startColumn
             for column in 0...columns {
                 let columnTime = max(0, (startColumn + Double(column)) / 12)
-                let spectrum = TurnWaveform.spectrogramColumn(audio: audio, at: columnTime)
+                // Prefer per-turn FFT strip (built off the main thread during load).
+                let spectrum = TurnWaveform.spectrogramColumn(
+                    turnID: spectrogramTurnID,
+                    audio: audio,
+                    at: columnTime
+                )
                 for frequency in 0..<min(bins, Int(ceil(size.height / cellStep))) {
                     let value = Double(spectrum[min(frequency, spectrum.count - 1)])
                     guard value > 0.08 else { continue }

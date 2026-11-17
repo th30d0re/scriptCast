@@ -38,18 +38,22 @@ final class PostureLayoutTests: XCTestCase {
         XCTAssertEqual(
             PostureContext.classify(
                 status: .closed, angle: 5, division: nil,
+                gravity: SIMD3(-0.95, 0.05, -0.1),
                 windowSize: portrait, closedIsLandscape: true
             ),
             .tent
         )
-        // Nil gravity keeps landscape commitment while window is still portrait.
+        // No gravity reading yet + portrait window: trust the window (folded),
+        // so a stale landscape commit cannot pin the cover in tent.
         XCTAssertEqual(
             PostureContext.classify(
                 status: .closed, angle: 5, division: nil, gravity: nil,
                 windowSize: portrait, closedIsLandscape: true
             ),
-            .tent
+            .folded
         )
+        // Zero-height first layout is not landscape.
+        XCTAssertFalse(PostureContext.isWindowLandscape(CGSize(width: 400, height: 0)))
     }
 
     func testClosedLandscapeWindowIsTentEvenBeforeGravity() {

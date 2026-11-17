@@ -11,6 +11,16 @@ struct ExpandedPlayer: View {
     @State private var isScrubbing = false
     @State private var peaks: [Float]?
 
+    private var currentTurnAudioURL: URL? {
+        guard let id = player.currentTurnID,
+              let turn = model.turns.first(where: { $0.id == id }) else { return nil }
+        return audioURL(for: turn)
+    }
+    /// Defer ViewThatFits until the zoom transition has settled.
+    @State private var allowFitSizing = false
+    /// Interactive drag-down-to-close offset (the cover itself has no swipe dismiss).
+    @State private var dragOffset: CGFloat = 0
+
     private var currentIndex: Int? {
         model.turns.firstIndex { $0.id == player.currentTurnID }
     }
@@ -26,16 +36,30 @@ struct ExpandedPlayer: View {
                         Button { dismiss() } label: {
                             Capsule().fill(.white.opacity(0.55))
                                 .frame(width: 40, height: 5)
-                                .frame(maxWidth: .infinity, minHeight: duo && landscape ? 16 : 32)
+                                .frame(maxWidth: .infinity, minHeight: duo && landscape ? 24 : 40)
                                 .contentShape(Rectangle())
                         }
                         .accessibilityLabel("Collapse player")
                         .buttonStyle(.plain)
+                        // Drag the grabber down to close; the whole player follows the finger.
+                        .highPriorityGesture(
+                            DragGesture(minimumDistance: 4)
+                                .onChanged { value in dragOffset = max(0, value.translation.height) }
+                                .onEnded { value in
+                                    if value.translation.height > 120 || value.predictedEndTranslation.height > 320 {
+                                        dismiss()
+                                    } else {
+                                        withAnimation(.snappy) { dragOffset = 0 }
+                                    }
+                                }
+                        )
 
                         if duo && !landscape {
                             duoFoldedReading(turn: turn, index: index, geometry: geometry)
-                        } else {
+                        } else if duo {
                             ipadOrLandscapeReading(turn: turn, index: index, geometry: geometry, landscape: landscape)
+                        } else {
+                            ipadExpandedReading(turn: turn, index: index, geometry: geometry, landscape: landscape)
                         }
 
                         if duo && !landscape {
@@ -48,28 +72,24 @@ struct ExpandedPlayer: View {
                     }
                     .padding(.horizontal, duo && landscape ? 16 : 0)
                     .task(id: turn.id) {
+                        // Peaks from cache (or decode off-main via TurnWaveform.load).
                         let url = audioURL(for: turn)
                         peaks = TurnWaveform.peaks(turnID: turn.id, url: url)
                         await TurnWaveform.load(turnID: turn.id, url: url)
                         peaks = TurnWaveform.peaks(turnID: turn.id, url: url)
                     }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 40).onEnded { value in
-                            if value.translation.height > 100,
-                               abs(value.translation.height) > abs(value.translation.width) {
-                                dismiss()
-                            }
-                        }
-                    )
                 } else {
                     ContentUnavailableView("Choose a turn", systemImage: "waveform")
                 }
             }
             .background {
-                SpectrogramBackdrop(
+                // Same speech-driven glow as the tent viewer, on every platform.
+                TentSpeechGlow(
                     turnID: player.currentTurnID ?? "",
                     playbackTime: player.currentTime,
-                    isPlaying: player.isPlaying
+                    duration: player.duration,
+                    isPlaying: player.isPlaying,
+                    audioURL: currentTurnAudioURL
                 )
                 .ignoresSafeArea()
             }
@@ -80,10 +100,18 @@ struct ExpandedPlayer: View {
             }
             .toolbar(.hidden, for: .navigationBar)
         }
-        .preferredColorScheme(.dark)
+        .offset(y: dragOffset)
+        // Scope dark styling to this cover only — never preferredColorScheme (window flash).
+        .environment(\.colorScheme, .dark)
         .foregroundStyle(Design.ink)
         .tint(Design.accent)
         .accessibilityAction(.escape) { dismiss() }
+        .task {
+            // Let the zoom settle before ViewThatFits measures multiple font sizes.
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled else { return }
+            allowFitSizing = true
+        }
     }
 
     /// Folded Duo portrait: fit current turn 28→20 pt; no inline transport buttons.
@@ -122,18 +150,106 @@ struct ExpandedPlayer: View {
         }
     }
 
-    /// ViewThatFits steps 28→20 so the whole current turn fits without clipping.
+    /// ViewThatFits steps through `sizes` so the whole current turn fits without clipping.
+    /// During the open zoom, render a single mid size; fit after `allowFitSizing`.
+    /// Last resort: scrollable block at the minimum size (never clip a line in half).
+    @ViewBuilder
+    private func fittedCurrentTurn(text: String, audioStale: Bool, sizes: [CGFloat]) -> some View {
+        let sizes = sizes.isEmpty ? [20.0] : sizes
+        let interim = sizes[sizes.count / 2]
+        if allowFitSizing {
+            ViewThatFits(in: .vertical) {
+                ForEach(Array(sizes.enumerated()), id: \.offset) { _, size in
+                    ReadingView(
+                        text: text,
+                        progress: displayedProgress,
+                        nextSpeaker: nil,
+                        readingFont: .custom("OpenDyslexicThree-Bold", fixedSize: size),
+                        audioStale: audioStale
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                ScrollView {
+                    ReadingView(
+                        text: text,
+                        progress: displayedProgress,
+                        nextSpeaker: nil,
+                        readingFont: .custom("OpenDyslexicThree-Bold", fixedSize: sizes.last ?? 20),
+                        audioStale: audioStale
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else {
+            ReadingView(
+                text: text,
+                progress: displayedProgress,
+                nextSpeaker: nil,
+                readingFont: .custom("OpenDyslexicThree-Bold", fixedSize: interim),
+                audioStale: audioStale
+            )
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Duo folded: 28→20 pt.
     private func fittedCurrentTurn(text: String, audioStale: Bool) -> some View {
-        ViewThatFits(in: .vertical) {
-            ForEach([28, 26, 24, 22, 20], id: \.self) { size in
-                ReadingView(
-                    text: text,
-                    progress: displayedProgress,
-                    nextSpeaker: nil,
-                    readingFont: .custom("OpenDyslexicThree-Bold", fixedSize: CGFloat(size)),
-                    audioStale: audioStale
-                )
-                .fixedSize(horizontal: false, vertical: true)
+        fittedCurrentTurn(text: text, audioStale: audioStale, sizes: [28, 26, 24, 22, 20])
+    }
+
+    /// iPad expanded: fit 44→28; if still too tall, the block scrolls at 28.
+    private func ipadExpandedReading(
+        turn: Turn,
+        index: Int,
+        geometry: GeometryProxy,
+        landscape: Bool
+    ) -> some View {
+        let available = max(160, geometry.size.height - (landscape ? 200 : 280))
+        let turnText = model.displayText(for: turn).isEmpty ? "Loading turn text…" : model.displayText(for: turn)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Design.Spacing.extraLarge) {
+                    if index > 0 { contextTurn(model.turns[index - 1], previous: true) }
+
+                    VStack(alignment: .leading, spacing: Design.Spacing.medium) {
+                        turnLabel(turn)
+                        if model.isAudioStale(for: turn) {
+                            Text("Audio is from an older script")
+                                .font(.scriptCast(.caption, weight: .semibold))
+                                .foregroundStyle(Design.accent)
+                        }
+                        fittedCurrentTurn(
+                            text: turnText,
+                            audioStale: model.isAudioStale(for: turn),
+                            sizes: [44, 40, 36, 32, 28]
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: available * 0.7, alignment: .topLeading)
+                    }
+                    .id(turn.id)
+
+                    ForEach(Array(model.turns.dropFirst(index + 1).prefix(2))) { nextTurn in
+                        contextTurn(nextTurn, previous: false)
+                    }
+                }
+                .frame(maxWidth: 900, alignment: .leading)
+                .padding(.horizontal, Design.Spacing.extraLarge)
+                .padding(.bottom, Design.Spacing.extraLarge)
+                .frame(maxWidth: .infinity)
+            }
+            .onChange(of: player.currentTurnID) { _, newID in
+                guard let newID else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut) {
+                    proxy.scrollTo(newID, anchor: UnitPoint(x: 0, y: 0.2))
+                }
+            }
+            .task(id: turn.id) {
+                isScrubbing = false
+                let nearby = model.turns[max(0, index - 1)..<min(model.turns.count, index + 3)]
+                for nearbyTurn in nearby {
+                    guard !Task.isCancelled else { return }
+                    await model.loadTurnTextIfNeeded(for: nearbyTurn)
+                }
+                proxy.scrollTo(turn.id, anchor: UnitPoint(x: 0, y: 0.2))
             }
         }
     }

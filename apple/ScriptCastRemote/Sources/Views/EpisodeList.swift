@@ -2,11 +2,25 @@ import SwiftUI
 
 struct EpisodeList: View {
     @Environment(\.usesSystemTabs) private var usesSystemTabs
+    @Environment(\.scrollBottomClearance) private var scrollBottomClearance
+    @Environment(\.postureContext) private var postureContext
     @EnvironmentObject private var model: AppModel
     let endpoint: String
     var pushesTurns = false
     var showsToolbar = true
     @State private var searchText = ""
+
+    private var isDuoFolded: Bool {
+        DeviceKind.isDuo && postureContext.posture == .folded
+    }
+
+    /// Inline Tailscale setup note when disconnected or missing a real endpoint.
+    private var showsTailscaleSetupNote: Bool {
+        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasEndpoint = !trimmed.isEmpty && trimmed != RemoteClient.defaultEndpoint
+        if case .connected = model.connectionState, hasEndpoint { return false }
+        return true
+    }
 
     private var filteredEpisodes: [EpisodeSummary] {
         if searchText.isEmpty { return model.episodes }
@@ -36,41 +50,56 @@ struct EpisodeList: View {
                             if pushesTurns { model.showsTurns = true }
                         }
                     }
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowInsets(EdgeInsets(
+                        top: 4,
+                        leading: isDuoFolded ? Design.Spacing.duoFoldedInset : 16,
+                        bottom: 4,
+                        trailing: isDuoFolded ? Design.Spacing.duoFoldedTrailingInset : 16
+                    ))
                     .listRowBackground(Design.canvas.opacity(0))
                     .listRowSeparator(.hidden)
                     .tag(episode.episodeID)
                 }
             }
 
-            Section("TAILSCALE") {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(endpoint)
-                        .font(.scriptCast(.caption, weight: .semibold))
-                        .lineLimit(1)
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Design.accent)
-                            .frame(width: 6, height: 6)
-                        Text(model.connectionState == .connected ? "Connected · Tailscale encrypted" : "Connecting…")
-                            .font(.scriptCast(.caption2))
+            if showsTailscaleSetupNote {
+                Section {
+                    VStack(alignment: .leading, spacing: Design.Spacing.medium) {
+                        Text("Set up Tailscale on this device and your Mac to connect")
+                            .font(.scriptCast(.callout))
                             .foregroundStyle(Design.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Settings") { model.showsSettings = true }
+                            .buttonStyle(.borderedProminent)
                     }
+                    .padding(Design.Spacing.regular)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Design.surface, in: RoundedRectangle(cornerRadius: Design.Radius.card))
+                    .listRowInsets(EdgeInsets(
+                        top: 4,
+                        leading: isDuoFolded ? Design.Spacing.duoFoldedInset : 16,
+                        bottom: 8,
+                        trailing: isDuoFolded ? Design.Spacing.duoFoldedTrailingInset : 16
+                    ))
+                    .listRowBackground(Design.canvas.opacity(0))
+                    .listRowSeparator(.hidden)
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Design.surface, in: RoundedRectangle(cornerRadius: Design.Radius.card))
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
-                .listRowBackground(Design.canvas.opacity(0))
-                .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Design.canvas)
+        .background {
+            if isDuoFolded {
+                Design.canvas.ignoresSafeArea()
+            } else {
+                Design.canvas.ignoresSafeArea(edges: .bottom)
+            }
+        }
+        .contentMargins(.bottom, scrollBottomClearance, for: .scrollContent)
         .safeAreaInset(edge: .top, spacing: 0) {
             floatingSearch
-                .padding(.horizontal, Design.Spacing.regular)
+                .padding(.leading, isDuoFolded ? Design.Spacing.duoFoldedInset : Design.Spacing.regular)
+                .padding(.trailing, isDuoFolded ? Design.Spacing.duoFoldedTrailingInset : Design.Spacing.regular)
                 .padding(.vertical, Design.Spacing.small)
         }
         .refreshable {
@@ -79,10 +108,17 @@ struct EpisodeList: View {
         .navigationTitle("Episodes")
         .toolbar {
             if showsToolbar && usesSystemTabs {
-                EpisodeActionsToolbar(includesSettings: DeviceKind.isDuo)
+                EpisodeActionsToolbar(
+                    includesSettings: DeviceKind.isDuo,
+                    includesStatusDot: DeviceKind.isDuo,
+                    endpoint: endpoint
+                )
                 DuoPlaybackToolbar()
             } else if showsToolbar && pushesTurns {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    if DeviceKind.isDuo {
+                        ConnectionStatusDotButton(state: model.connectionState, endpoint: endpoint)
+                    }
                     Button {
                         model.showsPairing = true
                     } label: {

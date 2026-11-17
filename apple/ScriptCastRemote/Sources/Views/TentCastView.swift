@@ -39,7 +39,8 @@ struct TentCastView: View {
             .accessibilityAction { handleTap() }
             .accessibilityAction(.escape) { handleTap() }
         }
-        .preferredColorScheme(.dark)
+        // Scope dark styling to this view — avoid window-wide preferredColorScheme flash.
+        .environment(\.colorScheme, .dark)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task(id: player.currentTurnID) {

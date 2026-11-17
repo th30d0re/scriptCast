@@ -15,3 +15,4 @@ Resume these for follow-ups instead of cold-starting.
 | UI fix 1+2 | codex | gpt-5.6-sol (medium) | 2026-11-16 | `01a1e556-53e6-7040-b4b1-bf6df1769369` | done; host-verified on Duo cover + iPad Pro 13; not committed |
 | UI fix 3 | cursor-agent | auto (codex + cursor sol out of quota) | 2026-11-16 | see `briefs/ui-fix3.cursor.log` | done; host fixed positional stale check to id membership; counts match Python (93/3/96) |
 | UI fix 4+5 | cursor-agent | auto | 2026-11-16 | `f04b2254-0f52-449d-b847-899db7237ffa` (resume: `cursor-agent --resume <id>`) | rounds 4–9 done; latest round 9 (tent rule from HUD data) |
+| UI fix 20+ (compacted from f04b2254) | cursor-agent | auto | 2026-11-16 | `b02b3c6e-0b08-4da2-8fb7-ac80001d513c` (seeded with `briefs/cursor-session-summary.md`) | round 20 done |

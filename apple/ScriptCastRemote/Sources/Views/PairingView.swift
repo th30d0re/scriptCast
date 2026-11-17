@@ -1,11 +1,36 @@
+import AVFoundation
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
+/// Sheet chrome around the shared pairing panel (toolbar QR / deep links).
 struct PairingView: View {
     @Binding var endpoint: String
-    @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            PairingPanel(endpoint: $endpoint, onFinished: { dismiss() })
+                .navigationTitle("Device Pairing")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+/// Shared Show QR / Scan QR UI used by the pairing sheet and Settings inline.
+struct PairingPanel: View {
+    @Binding var endpoint: String
+    /// Called after a successful scan + connect (sheet dismisses; Settings stays).
+    var onFinished: (() -> Void)? = nil
+    /// When true, omit full-bleed backgrounds so the panel sits cleanly in a Form.
+    var embedsInForm = false
+
+    @EnvironmentObject private var model: AppModel
 
     enum Mode: String, CaseIterable, Identifiable {
         case show = "Show QR"
@@ -19,105 +44,117 @@ struct PairingView: View {
     @State private var scanFeedbackTrigger = 0
     @State private var pairedMessage: String?
     @State private var scanError: String?
+    /// Gates the camera: Scan tab visible and panel on-screen.
+    @State private var panelVisible = false
 
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("Mode", selection: $mode) {
-                    Label("Show QR", systemImage: "qrcode").tag(Mode.show)
-                    Label("Scan QR", systemImage: "qrcode.viewfinder").tag(Mode.scan)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-
-                if mode == .show {
-                    showQRView
-                } else {
-                    scanQRView
-                }
-            }
-            .navigationTitle("Device Pairing")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .sensoryFeedback(.success, trigger: copyTrigger)
-            .sensoryFeedback(.success, trigger: scanFeedbackTrigger)
-        }
+    private var scannerActive: Bool {
+        panelVisible && mode == .scan && pairedMessage == nil
     }
 
-    private var showQRView: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                if let address = PairingPayload.websocketEndpoint(from: endpoint) {
-                    showKnownAddress(address)
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "qrcode")
-                            .font(.system(size: 44))
-                            .foregroundStyle(.secondary)
-                        Text("No server address on this device yet")
-                            .font(.scriptCast(.headline, weight: .semibold))
-                        Text("On the Mac, choose Pair in scriptCast and scan that code. This screen will not offer a code until it has a real address.")
-                            .font(.scriptCast(.footnote))
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                        Button("Scan the Mac") { mode = .scan }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .padding(.top, 28)
-                }
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Mode", selection: $mode) {
+                Label("Show QR", systemImage: "qrcode").tag(Mode.show)
+                Label("Scan QR", systemImage: "qrcode.viewfinder").tag(Mode.scan)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, embedsInForm ? 0 : 16)
+            .padding(.top, embedsInForm ? 4 : 12)
+            .padding(.bottom, 8)
+
+            if mode == .show {
+                showQRView
+            } else {
+                scanQRView
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .frame(maxWidth: .infinity, alignment: .top)
+        .sensoryFeedback(.success, trigger: copyTrigger)
+        .sensoryFeedback(.success, trigger: scanFeedbackTrigger)
+        .onAppear { panelVisible = true }
+        .onDisappear { panelVisible = false }
+    }
+
+    @ViewBuilder
+    private var showQRView: some View {
+        let content = Group {
+            if let address = PairingPayload.websocketEndpoint(from: endpoint) {
+                showKnownAddress(address)
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "qrcode")
+                        .font(.system(size: embedsInForm ? 36 : 44))
+                        .foregroundStyle(.secondary)
+                    Text("No server address on this device yet")
+                        .font(.scriptCast(.headline, weight: .semibold))
+                    Text("On the Mac, choose Pair in scriptCast and scan that code. This screen will not offer a code until it has a real address.")
+                        .font(.scriptCast(.footnote))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Scan the Mac") { mode = .scan }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(.vertical, embedsInForm ? 12 : 28)
+                .frame(maxWidth: .infinity)
+            }
+        }
+
+        if embedsInForm {
+            content
+                .padding(.bottom, 4)
+        } else {
+            ScrollView {
+                content
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+        }
     }
 
     private func showKnownAddress(_ address: String) -> some View {
-        VStack(spacing: 24) {
-                VStack(spacing: 12) {
-                    QRCodePlatter(string: PairingPayload.qrPayload(for: address))
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("QR code encoding the server URL")
+        VStack(spacing: embedsInForm ? 16 : 24) {
+            VStack(spacing: 12) {
+                QRCodePlatter(string: PairingPayload.qrPayload(for: address), side: embedsInForm ? 160 : 200)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("QR code encoding the server URL")
 
-                    Text("Scan from another iPad or iPhone Duo")
-                        .font(.scriptCast(.headline, weight: .semibold))
-                        .foregroundStyle(.primary)
+                Text("Scan from another iPad or iPhone Duo")
+                    .font(.scriptCast(.headline, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
 
+                if !embedsInForm {
                     Text("Open scriptCast Remote, tap Pair, and choose Scan QR. The system Camera app can open the link too.")
                         .font(.scriptCast(.footnote))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
-                .padding(.top, 12)
+            }
+            .padding(.top, embedsInForm ? 4 : 12)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Server URL")
-                        .font(.scriptCast(.caption, weight: .semibold))
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Server URL")
+                    .font(.scriptCast(.caption, weight: .semibold))
+                    .foregroundStyle(.secondary)
 
-                    Text(address)
-                        .font(.system(.subheadline, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                Text(address)
+                    .font(.system(.subheadline, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
 
-                    HStack(spacing: 12) {
-                        Button {
-                            copyEndpoint()
-                        } label: {
-                            Label(hasCopied ? "Copied!" : "Copy URL", systemImage: hasCopied ? "checkmark" : "doc.on.doc")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(hasCopied ? .green : .accentColor)
+                HStack(spacing: 12) {
+                    Button {
+                        copyEndpoint()
+                    } label: {
+                        Label(hasCopied ? "Copied!" : "Copy URL", systemImage: hasCopied ? "checkmark" : "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(hasCopied ? .green : .accentColor)
 
+                    if !embedsInForm {
                         ShareLink(item: PairingPayload.qrPayload(for: address), subject: Text("scriptCast Remote URL")) {
                             Label("Share…", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
@@ -125,10 +162,17 @@ struct PairingView: View {
                         .buttonStyle(.bordered)
                     }
                 }
-                .padding(16)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-                .padding(.horizontal)
+            }
+            .padding(embedsInForm ? 0 : 16)
+            .background {
+                if !embedsInForm {
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                }
+            }
+            .padding(.horizontal, embedsInForm ? 0 : 16)
 
+            if !embedsInForm {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("How to pair")
                         .font(.scriptCast(.caption, weight: .semibold))
@@ -143,60 +187,77 @@ struct PairingView: View {
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                 .padding(.horizontal)
                 .padding(.bottom, 24)
+            }
         }
     }
 
+    @ViewBuilder
     private var scanQRView: some View {
-        VStack(spacing: 20) {
+        let content = VStack(spacing: 16) {
             if let pairedMessage {
                 VStack(spacing: 14) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 48))
+                        .font(.system(size: embedsInForm ? 36 : 48))
                         .foregroundStyle(.green)
                     Text(pairedMessage)
                         .font(.scriptCast(.headline))
                         .multilineTextAlignment(.center)
                 }
-                .padding(32)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(embedsInForm ? 16 : 32)
+                .frame(maxWidth: .infinity)
             } else {
-                VStack(spacing: 16) {
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 48))
-                        .foregroundStyle(.secondary)
-                    Text("Paste the pairing URL from the Mac")
-                        .font(.scriptCast(.headline, weight: .semibold))
-                        .multilineTextAlignment(.center)
-                    Text("On the Mac, choose Pair and copy the server address, or scan the Mac’s QR with the system Camera app and open the link here.")
-                        .font(.scriptCast(.footnote))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-
-                    if let scanError {
-                        Text(scanError)
-                            .font(.scriptCast(.footnote))
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                    }
-
-                    Button {
-                        pasteFromClipboard()
-                    } label: {
-                        Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .padding(.horizontal, 24)
+                // Camera runs only while Scan is selected and the panel is on-screen
+                // (`isActive` + onDisappear → panelVisible). Switching to Show QR stops it.
+                PairingQRScanner(isActive: scannerActive) { code in
+                    handleScannedCode(code)
                 }
-                .padding(.top, 40)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: embedsInForm ? 220 : 280)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.horizontal, embedsInForm ? 0 : 16)
+                .padding(.top, embedsInForm ? 0 : 8)
+                .accessibilityLabel("Camera preview for scanning a pairing QR code")
 
-                Spacer()
+                Text("Point the camera at the Mac’s pairing QR code.")
+                    .font(.scriptCast(.footnote))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, embedsInForm ? 0 : 24)
+
+                if let scanError {
+                    Text(scanError)
+                        .font(.scriptCast(.footnote))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                }
+
+                Button {
+                    pasteFromClipboard()
+                } label: {
+                    Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.horizontal, embedsInForm ? 0 : 24)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground))
+
+        if embedsInForm {
+            content
+                .padding(.bottom, 4)
+                .task(id: scannerActive) {
+                    guard scannerActive else { return }
+                    _ = await AVCaptureDevice.requestAccess(for: .video)
+                }
+        } else {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemGroupedBackground))
+                .task(id: scannerActive) {
+                    guard scannerActive else { return }
+                    _ = await AVCaptureDevice.requestAccess(for: .video)
+                }
+        }
     }
 
     private func copyEndpoint() {
@@ -216,6 +277,7 @@ struct PairingView: View {
     }
 
     private func handleScannedCode(_ raw: String) {
+        guard pairedMessage == nil else { return }
         guard let cleanURL = PairingPayload.websocketEndpoint(from: raw) else {
             scanError = "That code is not a scriptCast server address."
             return
@@ -228,7 +290,11 @@ struct PairingView: View {
         Task {
             await model.connect(endpoint: cleanURL)
             try? await Task.sleep(nanoseconds: 1_200_000_000)
-            dismiss()
+            if let onFinished {
+                onFinished()
+            } else {
+                pairedMessage = nil
+            }
         }
     }
 }
@@ -269,6 +335,7 @@ enum PairingPayload {
 
 private struct QRCodePlatter: View {
     let string: String
+    var side: CGFloat = 200
     private let context = CIContext()
 
     var body: some View {
@@ -278,10 +345,10 @@ private struct QRCodePlatter: View {
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 200, height: 200)
+                    .frame(width: side, height: side)
             } else {
                 ContentUnavailableView("Invalid URL", systemImage: "exclamationmark.triangle")
-                    .frame(width: 200, height: 200)
+                    .frame(width: side, height: side)
             }
         }
         .padding(16)
@@ -319,4 +386,3 @@ private struct PairStep: View {
         }
     }
 }
-

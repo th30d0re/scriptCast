@@ -73,6 +73,10 @@ enum Design {
         static let regular: CGFloat = 16
         static let large: CGFloat = 20
         static let extraLarge: CGFloat = 24
+        /// Duo folded portrait: match Settings `Form` insetGrouped leading/trailing margin.
+        static let duoFoldedInset: CGFloat = 20
+        /// Settings' inset-grouped rows run to the trailing safe edge (the system bar); match that.
+        static let duoFoldedTrailingInset: CGFloat = 0
     }
 
     private static func color(light: UInt32, dark: UInt32) -> Color {
@@ -137,9 +141,10 @@ enum ConnectionStatusStyle {
 struct ConnectionStatusPill: View {
     var state: RemoteClient.ConnectionState
 
-    @ViewBuilder
+    // Plain content: it sits inside the iPad header's glass capsule, so its own
+    // glassEffect drew a second glass layer.
     var body: some View {
-        let label = HStack(spacing: Design.Spacing.small) {
+        HStack(spacing: Design.Spacing.small) {
             Circle()
                 .fill(ConnectionStatusStyle.dotColor(for: state))
                 .frame(width: 8, height: 8)
@@ -149,12 +154,6 @@ struct ConnectionStatusPill: View {
         .foregroundStyle(Design.ink)
         .padding(.horizontal, Design.Spacing.medium)
         .padding(.vertical, Design.Spacing.small)
-
-        if #available(iOS 26.0, *) {
-            label.glassEffect(.regular, in: Capsule())
-        } else {
-            label
-        }
     }
 }
 
@@ -234,5 +233,9 @@ struct TentSurfaceDiagnostics: Equatable {
 
 extension EnvironmentValues {
     @Entry var tentSurfaceDiagnostics = TentSurfaceDiagnostics()
+    /// iPad floating mini player: extra scroll-content bottom margin so rows clear the glass.
+    @Entry var scrollBottomClearance: CGFloat = 0
+    /// Duo: raise turn-list filter above a bottom player when needed (0 while filter is in the top bar).
+    @Entry var duoBottomPlayerClearance: CGFloat = 0
 }
 

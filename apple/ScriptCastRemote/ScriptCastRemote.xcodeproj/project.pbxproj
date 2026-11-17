@@ -8,11 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		1403515F30AB67FC001D8510 /* TentCastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14D96CA830AB67FC0038A841 /* TentCastView.swift */; };
-		14F8C20130AC911100A1B301 /* TentCaptureSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F8C20130AC911100A1B302 /* TentCaptureSession.swift */; };
 		141F156630AB67FE00F7670B /* PostureLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 140FF26630AB67FD00CBD458 /* PostureLayoutTests.swift */; };
 		1481902430AB619800F003C4 /* ReadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 147B5DB430AB619700D00D0D /* ReadingView.swift */; };
 		1484CD2630AB67F8008C8A01 /* PostureLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 146D097A30AB67F700D692F2 /* PostureLayout.swift */; };
-		14E8F10530AB801000A2C3D4 /* MotionPosture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E8F10530AB801100A2C3D5 /* MotionPosture.swift */; };
 		149FA2A230AB64E700449DA1 /* ExpandedPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 147FA51E30AB64E600EDF3D1 /* ExpandedPlayer.swift */; };
 		14A164A130AB67FA0066E276 /* LaptopDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1496A50D30AB67F90044D636 /* LaptopDeck.swift */; };
 		14A354F030AB619900B0A800 /* WordHighlighting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14937C9130AB619900A65B47 /* WordHighlighting.swift */; };
@@ -21,10 +19,15 @@
 		14BD8B1430AB67FB00FACA6A /* CompactReadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14AF18F330AB67FA00E6C43F /* CompactReadingView.swift */; };
 		14C0C45430AB619B00282E0E /* WordHighlightingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14AE816B30AB619A0042F56B /* WordHighlightingTests.swift */; };
 		14C7A84630AB64E900953ABC /* SpectrogramBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14BC760730AB64E800F61931 /* SpectrogramBackdrop.swift */; };
+		14E8F10430AB701000A1B2C3 /* TurnWaveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E8F10430AB701100A1B2C4 /* TurnWaveform.swift */; };
+		14E8F10530AB801000A2C3D4 /* MotionPosture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E8F10530AB801100A2C3D5 /* MotionPosture.swift */; };
 		14EB228E30AB5DD40027A222 /* MiniPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 149E544030AB5DCE0038356F /* MiniPlayer.swift */; };
 		14F36D7A30AB6D95009BB9CF /* EpisodeActionsMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E4406030AB6D9400098D56 /* EpisodeActionsMenu.swift */; };
+		14F8C20130AC911100A1B301 /* TentCaptureSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F8C20130AC911100A1B302 /* TentCaptureSession.swift */; };
+		14F9QRSCAN30AC911100A1B301 /* PairingQRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F9QRSCAN30AC911100A1B302 /* PairingQRScanner.swift */; };
+		14F9TENTBD30AC911100A1B301 /* TentReadAloudBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F9TENTBD30AC911100A1B302 /* TentReadAloudBackdrop.swift */; };
+		14F9GLOW0030AC911100A1B301 /* TentSpeechGlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F9GLOW0030AC911100A1B302 /* TentSpeechGlow.swift */; };
 		14FCAEA630AB5DD500E4F228 /* WaveformBars.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A0D43A30AB5DCE0006F92F /* WaveformBars.swift */; };
-		14E8F10430AB701000A1B2C3 /* TurnWaveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E8F10430AB701100A1B2C4 /* TurnWaveform.swift */; };
 		A10000000000000000000001 /* ScriptCastRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* ScriptCastRemoteApp.swift */; };
 		A10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* ContentView.swift */; };
 		A10000000000000000000003 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* AppModel.swift */; };
@@ -54,7 +57,6 @@
 /* Begin PBXFileReference section */
 		140FF26630AB67FD00CBD458 /* PostureLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureLayoutTests.swift; sourceTree = "<group>"; };
 		146D097A30AB67F700D692F2 /* PostureLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureLayout.swift; sourceTree = "<group>"; };
-		14E8F10530AB801100A2C3D5 /* MotionPosture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionPosture.swift; sourceTree = "<group>"; };
 		147B5DB430AB619700D00D0D /* ReadingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingView.swift; sourceTree = "<group>"; };
 		147FA51E30AB64E600EDF3D1 /* ExpandedPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpandedPlayer.swift; sourceTree = "<group>"; };
 		1483AD7930AB05A70054D8D5 /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
@@ -63,13 +65,17 @@
 		149E544030AB5DCE0038356F /* MiniPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayer.swift; sourceTree = "<group>"; };
 		149F9EF830AAFF1E0031A18E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		14A0D43A30AB5DCE0006F92F /* WaveformBars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformBars.swift; sourceTree = "<group>"; };
-		14E8F10430AB701100A1B2C4 /* TurnWaveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurnWaveform.swift; sourceTree = "<group>"; };
 		14AE816B30AB619A0042F56B /* WordHighlightingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordHighlightingTests.swift; sourceTree = "<group>"; };
 		14AF18F330AB67FA00E6C43F /* CompactReadingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactReadingView.swift; sourceTree = "<group>"; };
 		14BC760730AB64E800F61931 /* SpectrogramBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpectrogramBackdrop.swift; sourceTree = "<group>"; };
 		14D96CA830AB67FC0038A841 /* TentCastView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentCastView.swift; sourceTree = "<group>"; };
-		14F8C20130AC911100A1B302 /* TentCaptureSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentCaptureSession.swift; sourceTree = "<group>"; };
 		14E4406030AB6D9400098D56 /* EpisodeActionsMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeActionsMenu.swift; sourceTree = "<group>"; };
+		14E8F10430AB701100A1B2C4 /* TurnWaveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurnWaveform.swift; sourceTree = "<group>"; };
+		14E8F10530AB801100A2C3D5 /* MotionPosture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionPosture.swift; sourceTree = "<group>"; };
+		14F8C20130AC911100A1B302 /* TentCaptureSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentCaptureSession.swift; sourceTree = "<group>"; };
+		14F9QRSCAN30AC911100A1B302 /* PairingQRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingQRScanner.swift; sourceTree = "<group>"; };
+		14F9TENTBD30AC911100A1B302 /* TentReadAloudBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentReadAloudBackdrop.swift; sourceTree = "<group>"; };
+		14F9GLOW0030AC911100A1B302 /* TentSpeechGlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentSpeechGlow.swift; sourceTree = "<group>"; };
 		A20000000000000000000001 /* ScriptCastRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptCastRemoteApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -177,6 +183,9 @@
 				14AF18F330AB67FA00E6C43F /* CompactReadingView.swift */,
 				14D96CA830AB67FC0038A841 /* TentCastView.swift */,
 				14F8C20130AC911100A1B302 /* TentCaptureSession.swift */,
+				14F9QRSCAN30AC911100A1B302 /* PairingQRScanner.swift */,
+				14F9TENTBD30AC911100A1B302 /* TentReadAloudBackdrop.swift */,
+				14F9GLOW0030AC911100A1B302 /* TentSpeechGlow.swift */,
 				14E4406030AB6D9400098D56 /* EpisodeActionsMenu.swift */,
 			);
 			path = Views;
@@ -317,6 +326,9 @@
 				A10000000000000000000002 /* ContentView.swift in Sources */,
 				1403515F30AB67FC001D8510 /* TentCastView.swift in Sources */,
 				14F8C20130AC911100A1B301 /* TentCaptureSession.swift in Sources */,
+				14F9QRSCAN30AC911100A1B301 /* PairingQRScanner.swift in Sources */,
+				14F9TENTBD30AC911100A1B301 /* TentReadAloudBackdrop.swift in Sources */,
+				14F9GLOW0030AC911100A1B301 /* TentSpeechGlow.swift in Sources */,
 				A10000000000000000000003 /* AppModel.swift in Sources */,
 				14A354F030AB619900B0A800 /* WordHighlighting.swift in Sources */,
 				1484CD2630AB67F8008C8A01 /* PostureLayout.swift in Sources */,
@@ -392,6 +404,7 @@
 				ENABLE_TESTABILITY = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = ScriptCast;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.0;
@@ -413,6 +426,7 @@
 				DEVELOPMENT_TEAM = PSSP6VP63G;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = ScriptCast;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.0;

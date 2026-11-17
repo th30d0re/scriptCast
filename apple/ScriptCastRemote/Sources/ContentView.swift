@@ -62,6 +62,8 @@ struct ContentView: View {
                         }
                     }
                     .environment(\.usesSystemTabs, true)
+                    // Duo folded (and compact): fill behind the vertical system bar / status.
+                    .background(Design.canvas.ignoresSafeArea())
                 }
             }
             .onChange(of: lightMode) { _, on in
@@ -108,27 +110,50 @@ struct ContentView: View {
     }
 
     private func episodeLayout(context: PostureContext) -> some View {
+        // Duo bottom waveform player: folded, flat landscape, book — yes;
+        // flat portrait and laptop — no (centre band replaces it).
+        // Duo player floats like iPad (8 pt gap, concentric corners). Flat landscape
+        // + book: overlay on the detail pane only. Folded: full-width floating overlay.
         Group {
             if context.hingeFrame != nil {
                 hingedLayout(context)
+                    .environment(\.duoBottomPlayerClearance, duoPlayerClearance(context))
                     .safeAreaInset(edge: .bottom) {
-                        if !DeviceKind.isDuo { miniPlayer }
+                        if !DeviceKind.isDuo {
+                            miniPlayer
+                        }
                     }
             } else if DeviceKind.isDuo, context.posture != .folded,
                       !PostureContext.isWindowLandscape(context.size) {
                 // Duo cover/inner portrait only — never the width-based landscape split.
+                // No mini player here (LaptopDeck centre band).
                 duoPortraitLaptopLayout()
             } else if DeviceKind.isDuo {
                 // Duo landscape without hinge division: unfolded flat chrome only.
                 // Closed cover landscape is classified as tent and never reaches here.
-                flatLayout(size: context.size, folded: context.posture == .folded)
-                    .safeAreaInset(edge: .bottom) {
-                        if context.posture == .folded { miniPlayer }
+                // Folded: flush safeAreaInset. Landscape split: detail floating overlay.
+                let folded = context.posture == .folded
+                flatLayout(size: context.size, folded: folded)
+                    .environment(\.duoBottomPlayerClearance, duoPlayerClearance(context))
+                    .environment(
+                        \.scrollBottomClearance,
+                        showsDuoBottomPlayer(context) && !duoDetailAnchoredPlayer(context)
+                            ? (folded ? MiniPlayer.duoFlushScrollClearance : MiniPlayer.duoBottomClearance)
+                            : 0
+                    )
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if folded, showsDuoBottomPlayer(context) {
+                            duoFlushPlayer
+                        }
                     }
             } else {
+                // iPad split uses a floating glass overlay inside ipadOrPhoneFlatLayout.
+                // Compact phone keeps a reserved safeAreaInset. iPad path untouched.
                 flatLayout(size: context.size, folded: context.posture == .folded)
                     .safeAreaInset(edge: .bottom) {
-                        miniPlayer
+                        if horizontalSizeClass != .regular {
+                            miniPlayer
+                        }
                     }
             }
         }
@@ -143,6 +168,59 @@ struct ContentView: View {
         }
     }
 
+    /// Duo postures that show the bottom waveform mini player.
+    private func showsDuoBottomPlayer(_ context: PostureContext) -> Bool {
+        switch context.posture {
+        case .folded, .book:
+            return true
+        case .flat:
+            return PostureContext.isWindowLandscape(context.size)
+        case .laptop, .tent:
+            return false
+        }
+    }
+
+    /// Flat landscape + book: player lives under the detail pane only (not the turn list).
+    private func duoDetailAnchoredPlayer(_ context: PostureContext) -> Bool {
+        guard DeviceKind.isDuo, showsDuoBottomPlayer(context) else { return false }
+        switch context.posture {
+        case .book:
+            return true
+        case .flat:
+            return PostureContext.isWindowLandscape(context.size)
+        default:
+            return false
+        }
+    }
+
+    /// Corner-filter raise — unused while folded filter is in the top bar; keep 0 for floating player.
+    private func duoPlayerClearance(_ context: PostureContext) -> CGFloat {
+        _ = context
+        return 0
+    }
+
+    /// Duo landscape / book: floating with 8 pt gap + full concentric corners.
+    @ViewBuilder
+    private var duoFloatingPlayer: some View {
+        if model.episode != nil && model.player.currentTurnID != nil {
+            MiniPlayer(style: .duoFloating)
+                .padding(.horizontal, MiniPlayer.iPadFloatingEdgeInset)
+                .padding(.bottom, MiniPlayer.iPadFloatingEdgeInset)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Duo folded: inset glass only (Settings-matched horizontal margin); no bar chrome behind it.
+    @ViewBuilder
+    private var duoFlushPlayer: some View {
+        if model.episode != nil && model.player.currentTurnID != nil {
+            MiniPlayer(style: .duoFlush)
+                .frame(maxWidth: .infinity)
+                // Keep the safeAreaInset from painting a second solid strip behind the glass.
+                .background(Color.clear)
+        }
+    }
+
     @ViewBuilder
     private func flatLayout(size: CGSize, folded: Bool) -> some View {
         if DeviceKind.isDuo {
@@ -151,9 +229,16 @@ struct ContentView: View {
                 duoFlatLayout(size: size)
             } else {
                 NavigationStack {
+                    // DuoPlaybackToolbar lives on EpisodeList / TurnTable only — not here
+                    // (avoids duplicate play/+15 in the folded system bar).
                     episodes(pushesTurns: true)
                         .navigationDestination(isPresented: $model.showsTurns) { TurnTable() }
-                        .toolbar { DuoPlaybackToolbar() }
+                }
+                // Folded closed portrait: canvas past status + system bar safe areas.
+                .background {
+                    if folded {
+                        Design.canvas.ignoresSafeArea()
+                    }
                 }
             }
         } else {
@@ -172,8 +257,7 @@ struct ContentView: View {
                     toggleEpisodesSidebar: {
                         withAnimation(.snappy) { ipadEpisodesHidden.toggle() }
                     },
-                    episodesSidebarHidden: ipadEpisodesHidden,
-                    browseEpisodes: size.width < 1200 ? { showsEpisodeBrowser = true } : nil
+                    episodesSidebarHidden: ipadEpisodesHidden
                 )
                 NavigationSplitView(columnVisibility: ipadColumnVisibility) {
                     NavigationStack {
@@ -193,8 +277,15 @@ struct ContentView: View {
                     }
                 }
                 .navigationSplitViewStyle(.balanced)
+                .environment(\.scrollBottomClearance, MiniPlayer.iPadFloatingScrollClearance)
+                .ignoresSafeArea(edges: .bottom)
                 .padding(.horizontal, Design.Spacing.regular)
-                .padding(.bottom, Design.Spacing.regular)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    MiniPlayer(style: .iPadFloating)
+                        .padding(.horizontal, MiniPlayer.iPadFloatingEdgeInset)
+                        .padding(.bottom, MiniPlayer.iPadFloatingEdgeInset)
+                }
             } else {
                 NavigationStack {
                     episodes(pushesTurns: true)
@@ -226,6 +317,11 @@ struct ContentView: View {
                 .ignoresSafeArea(edges: .bottom)
 
                 SelectedTurn(showsToolbar: false)
+                    .environment(\.scrollBottomClearance, MiniPlayer.duoBottomClearance)
+                    .overlay(alignment: .bottom) {
+                        // Flat landscape: floating under detail pane only.
+                        duoFloatingPlayer
+                    }
                     .frame(minWidth: 0, maxWidth: .infinity)
                     .cardColumn()
                     .ignoresSafeArea(edges: .bottom)
@@ -300,7 +396,17 @@ struct ContentView: View {
                     }
                 } second: {
                     if vertical {
+                        // Book: floating player stays in the right half, never crosses the hinge.
                         SelectedTurn(showsToolbar: false)
+                            .environment(
+                                \.scrollBottomClearance,
+                                DeviceKind.isDuo ? MiniPlayer.duoBottomClearance : 0
+                            )
+                            .overlay(alignment: .bottom) {
+                                if DeviceKind.isDuo {
+                                    duoFloatingPlayer
+                                }
+                            }
                     } else {
                         VStack(spacing: 0) {
                             LaptopDeck()
@@ -360,28 +466,27 @@ struct ContentView: View {
         NavigationStack {
             CompactReadingView(isViewer: true)
                 .id(model.player.currentTurnID)
-                .navigationTitle("Now playing")
+                // No title: the tent viewer is just the reading text on the glow.
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    postureToolbar
-                    DuoPlaybackToolbar()
+                    // No list.bullet — tent stays on the current turn; Settings only.
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Settings", systemImage: "gear") { model.showsSettings = true }
+                    }
+                    // Full transport: previous, −15, play/pause, +15, next.
+                    DuoFullPlaybackToolbar()
                 }
         }
-    }
-
-    @ToolbarContentBuilder
-    private var postureToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button("Episodes", systemImage: "list.bullet") { showsEpisodeBrowser = true }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button("Settings", systemImage: "gear") { model.showsSettings = true }
-        }
+        // The tent viewer is always dark (navy glow): title and bar controls too.
+        .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder
     private var miniPlayer: some View {
-        if model.episode != nil && model.player.currentTurnID != nil { MiniPlayer() }
+        if model.episode != nil && model.player.currentTurnID != nil {
+            MiniPlayer()
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private func episodes(pushesTurns: Bool = false) -> some View {
@@ -425,7 +530,6 @@ private struct AppHeaderBar: View {
     /// iPad: toggle Episodes sidebar (before the title).
     var toggleEpisodesSidebar: (() -> Void)?
     var episodesSidebarHidden = false
-    var browseEpisodes: (() -> Void)?
 
     private var macName: String {
         ConnectionStatusStyle.macName(from: endpoint)
@@ -487,7 +591,8 @@ private struct AppHeaderBar: View {
     }
 
     private var trailingActions: some View {
-        EpisodeHeaderActions(browseEpisodes: browseEpisodes)
+        // Choose episode (list.bullet) removed — sidebar.left covers episode browsing.
+        EpisodeHeaderActions()
     }
 }
 

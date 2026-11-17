@@ -256,7 +256,10 @@ struct PostureContext: Equatable {
         case .closed:
             // System-rotated cover landscape: window shape wins now.
             if windowLandscape { return .tent }
-            // Portrait window: gravity debounce (never fold solely because gravity is nil).
+            // Portrait window with no gravity reading yet: trust the window.
+            // (A stale landscape commit from a zero-height first layout must not
+            // keep the cover in tent.)
+            guard gravity != nil else { return .folded }
             return closedIsLandscape ? .tent : .folded
         case .partial:
             // Cover with no division (or not open): tent. Window landscape reinforces.
@@ -269,7 +272,8 @@ struct PostureContext: Equatable {
 
     /// Scene / window is landscape when width exceeds height.
     static func isWindowLandscape(_ size: CGSize) -> Bool {
-        size.width > size.height
+        // Ignore the zero-height first layout pass.
+        size.height > 0 && size.width > size.height
     }
 
     /// Closed landscape with margin: enter when |g.x| > |g.y| + 0.25,

@@ -5,7 +5,6 @@ struct SettingsView: View {
     var isTab = false
     @Environment(\.dismiss) private var dismiss
 
-    @State private var showsPairing = false
     #if DEBUG
     @AppStorage("debugPosture") private var debugPosture = "automatic"
     @AppStorage("showPostureSensors") private var showPostureSensors = false
@@ -41,20 +40,14 @@ struct SettingsView: View {
                 }
 
                 Section("Device Pairing") {
-                    Button {
-                        showsPairing = true
-                    } label: {
-                        Label("Pair Device (QR Code / URL)", systemImage: "qrcode")
-                    }
+                    PairingPanel(endpoint: $endpoint, embedsInForm: true)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                     Text("Transfer connection to your iPad or iPhone Duo.")
                         .font(.scriptCast(.footnote))
                         .foregroundStyle(Design.secondary)
                 }
             }
             .navigationTitle("Settings")
-            .sheet(isPresented: $showsPairing) {
-                PairingView(endpoint: $endpoint)
-            }
             .toolbar {
                 if !isTab {
                     ToolbarItem(placement: .confirmationAction) {

@@ -4,6 +4,9 @@ struct TurnTable: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.usesSystemTabs) private var usesSystemTabs
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scrollBottomClearance) private var scrollBottomClearance
+    @Environment(\.duoBottomPlayerClearance) private var duoBottomPlayerClearance
+    @Environment(\.postureContext) private var postureContext
     @EnvironmentObject private var player: TurnPlayer
     var pushesSelection = true
     var showsToolbar = true
@@ -13,6 +16,11 @@ struct TurnTable: View {
     @State private var selectedSpeaker: String? = nil
     @State private var turnSearchText = ""
     @State private var searchExpanded = false
+
+    /// Duo folded closed portrait: filter/search live in the top bar (not the floating glass).
+    private var isDuoFolded: Bool {
+        DeviceKind.isDuo && postureContext.posture == .folded
+    }
 
     private var speakers: [String] {
         Array(Set(model.turns.map(\.speaker))).sorted()
@@ -42,14 +50,26 @@ struct TurnTable: View {
                             Task { await model.loadTurnTextIfNeeded(for: turn) }
                             if pushesSelection { model.showsSelectedTurn = true }
                         }
-                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        .listRowInsets(EdgeInsets(
+                            top: 4,
+                            leading: isDuoFolded ? Design.Spacing.duoFoldedInset : 16,
+                            bottom: 4,
+                            trailing: isDuoFolded ? Design.Spacing.duoFoldedTrailingInset : 16
+                        ))
                         .listRowBackground(Design.canvas.opacity(0))
                         .listRowSeparator(.hidden)
                     }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(Design.canvas)
+                .background {
+                    if isDuoFolded {
+                        Design.canvas.ignoresSafeArea()
+                    } else {
+                        Design.canvas.ignoresSafeArea(edges: .bottom)
+                    }
+                }
+                .contentMargins(.bottom, scrollBottomClearance, for: .scrollContent)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if !DeviceKind.isDuo {
                         floatingFilterBar
@@ -58,10 +78,11 @@ struct TurnTable: View {
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if DeviceKind.isDuo {
+                    // Flat landscape / book keep the floating glass; folded uses the top bar.
+                    if DeviceKind.isDuo && !isDuoFolded {
                         duoCornerFilterGlass
                             .padding(.leading, Design.Spacing.regular)
-                            .padding(.bottom, Design.Spacing.small)
+                            .padding(.bottom, Design.Spacing.small + duoBottomPlayerClearance)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -79,6 +100,21 @@ struct TurnTable: View {
             }
         }
         .toolbar {
+            if isDuoFolded {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Menu {
+                        Button("All speakers") { selectedSpeaker = nil }
+                        ForEach(speakers, id: \.self) { speaker in
+                            Button(speaker) { selectedSpeaker = speaker }
+                        }
+                    } label: {
+                        Label(
+                            selectedSpeaker.map { "Speaker filter, \($0)" } ?? "Speaker filter, All speakers",
+                            systemImage: "person.2"
+                        )
+                    }
+                }
+            }
             if showsToolbar && usesSystemTabs {
                 EpisodeActionsToolbar(includesSettings: DeviceKind.isDuo)
                 DuoPlaybackToolbar()
@@ -90,6 +126,10 @@ struct TurnTable: View {
                 DuoPlaybackToolbar()
             }
         }
+        .modifier(DuoFoldedSearchableModifier(
+            enabled: isDuoFolded,
+            text: $turnSearchText
+        ))
         .navigationDestination(isPresented: Binding(
             get: { pushesSelection && model.showsSelectedTurn },
             set: { model.showsSelectedTurn = $0 }
@@ -411,6 +451,7 @@ private extension Int {
 struct SelectedTurn: View {
     @Environment(\.usesSystemTabs) private var usesSystemTabs
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scrollBottomClearance) private var scrollBottomClearance
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var model: AppModel
     var showsToolbar = true
@@ -499,6 +540,8 @@ struct SelectedTurn: View {
                                 Task { await model.planEditedTurns() }
                             }
                             .buttonStyle(.borderedProminent)
+                            .tint(Design.accent)
+                            .foregroundStyle(.white)
                             .clipShape(Capsule())
                             .disabled(model.isJobActionInFlight || model.editingTurn != nil)
                         }
@@ -518,15 +561,20 @@ struct SelectedTurn: View {
                                 .foregroundStyle(Design.secondary)
                         }
 
-                            Spacer(minLength: Design.Spacing.large)
-                            jobsSection
+                        // Directly after Audio source (~24 pt via VStack spacing);
+                        // no bottom-pinning Spacer — scroll clears the floating player.
+                        jobsSection
                         }
                         .padding(Design.Spacing.large)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(minHeight: geometry.size.height, alignment: .top)
                     }
+                    .contentMargins(.bottom, scrollBottomClearance, for: .scrollContent)
                 }
-                .background(Design.surface, in: RoundedRectangle(cornerRadius: Design.Radius.card))
+                .background {
+                    Design.surface
+                        .clipShape(RoundedRectangle(cornerRadius: Design.Radius.card))
+                        .ignoresSafeArea(edges: .bottom)
+                }
                 .padding(.horizontal, horizontalSizeClass == .compact ? Design.Spacing.medium : 0)
                 .navigationTitle("")
                 .navigationBarBackButtonHidden(horizontalSizeClass == .compact)
@@ -638,6 +686,8 @@ struct SelectedTurn: View {
                     model.showsJobs = true
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Design.accent)
+                .foregroundStyle(.white)
                 .clipShape(Capsule())
             }
             .padding()
@@ -774,5 +824,21 @@ private struct TurnRow: View {
         .accessibilityLabel("Speaker \(turn.speaker). \(model.displayText(for: turn)). Verification: \(turn.verification.label). Duration \(turn.durationMS.durationLabel).")
         .accessibilityHint("Selects and plays this turn")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+/// Folded Duo: navigation-bar search field next to the episode title.
+private struct DuoFoldedSearchableModifier: ViewModifier {
+    var enabled: Bool
+    @Binding var text: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search turns…")
+        } else {
+            content
+        }
     }
 }

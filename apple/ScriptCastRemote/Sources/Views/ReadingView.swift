@@ -9,6 +9,8 @@ struct ReadingView: View {
     var lineSpacing: CGFloat = Design.Spacing.small
     /// When true, show plain text (no moving word highlight).
     var audioStale = false
+    /// Duplex-style tent transcript: past words dimmed, current word accent, upcoming bright.
+    var dimPastWords = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Spacing.extraLarge) {
@@ -55,10 +57,22 @@ struct ReadingView: View {
             // Preserve original whitespace, including paragraph breaks.
             result.append(AttributedString(String(text[cursor..<word.startIndex])))
             var attributedWord = AttributedString(String(word))
-            attributedWord.foregroundColor = index < currentIndex ? Design.ink : Design.secondary
-            if index == currentIndex {
-                attributedWord.foregroundColor = Design.accent
-                attributedWord.underlineStyle = .single
+            if dimPastWords {
+                // Past dimmed, upcoming bright, current word accent (Duplex read-aloud).
+                if index < currentIndex {
+                    attributedWord.foregroundColor = Design.secondary
+                } else if index == currentIndex {
+                    attributedWord.foregroundColor = Design.accent
+                    attributedWord.underlineStyle = .single
+                } else {
+                    attributedWord.foregroundColor = Design.ink
+                }
+            } else {
+                attributedWord.foregroundColor = index < currentIndex ? Design.ink : Design.secondary
+                if index == currentIndex {
+                    attributedWord.foregroundColor = Design.accent
+                    attributedWord.underlineStyle = .single
+                }
             }
             result.append(attributedWord)
             cursor = word.endIndex
