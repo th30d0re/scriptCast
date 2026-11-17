@@ -12,19 +12,7 @@ struct ContentView: View {
     @State private var cameraAccessoryAvailable = false
     @State private var showsLightPreview = true
     @StateObject private var tentCapture = TentCaptureSession()
-    /// iPad only: hide the Episodes sidebar (`.doubleColumn` vs `.all`).
-    @AppStorage("ipadEpisodesHidden") private var ipadEpisodesHidden = false
-
     private enum NavigationTab: Hashable { case episodes, settings }
-
-    private var ipadColumnVisibility: Binding<NavigationSplitViewVisibility> {
-        Binding(
-            get: { ipadEpisodesHidden ? .doubleColumn : .all },
-            set: { newValue in
-                ipadEpisodesHidden = newValue != .all
-            }
-        )
-    }
 
     private var tentDiagnostics: TentSurfaceDiagnostics {
         TentSurfaceDiagnostics(
@@ -44,7 +32,10 @@ struct ContentView: View {
     var body: some View {
         PostureLayout { context in
             Group {
-                if lightMode && DeviceKind.isDuo {
+                if DeviceKind.isCompactPhone {
+                    // Regular iPhone: its own single-stack layout (no posture logic).
+                    CompactPhoneRoot(endpoint: endpoint)
+                } else if lightMode && DeviceKind.isDuo {
                     lightModeView
                 } else if context.posture == .tent {
                     tentViewer(context: context)
@@ -85,6 +76,8 @@ struct ContentView: View {
         .background(Design.canvas)
         .font(.scriptCast(.body))
         .sheet(isPresented: $model.showsJobs) { JobsPanel() }
+        // Picking an episode in the browser closes it.
+        .onChange(of: model.episode?.episodeID) { _, _ in showsEpisodeBrowser = false }
         .sheet(isPresented: $showsEpisodeBrowser) {
             NavigationStack {
                 episodes()
@@ -125,9 +118,8 @@ struct ContentView: View {
                     }
             } else if DeviceKind.isDuo, context.posture != .folded,
                       !PostureContext.isWindowLandscape(context.size) {
-                // Duo cover/inner portrait only — never the width-based landscape split.
-                // No mini player here (LaptopDeck centre band).
-                duoPortraitLaptopLayout()
+                // Duo unfolded portrait: the regular-iPhone layout (reading + turn rail).
+                CompactPhoneRoot(endpoint: endpoint)
             } else if DeviceKind.isDuo {
                 // Duo landscape without hinge division: unfolded flat chrome only.
                 // Closed cover landscape is classified as tent and never reaches here.
@@ -254,29 +246,38 @@ struct ContentView: View {
             if useSplit {
                 AppHeaderBar(
                     endpoint: endpoint,
-                    toggleEpisodesSidebar: {
-                        withAnimation(.snappy) { ipadEpisodesHidden.toggle() }
-                    },
-                    episodesSidebarHidden: ipadEpisodesHidden
+                    browseEpisodes: { showsEpisodeBrowser = true }
                 )
-                NavigationSplitView(columnVisibility: ipadColumnVisibility) {
+                Group {
+                  if model.episode == nil {
                     NavigationStack {
                         EpisodeList(endpoint: endpoint, showsToolbar: false)
+                            .toolbarBackground(Design.canvas, for: .navigationBar)
+                            .background(Design.canvas.ignoresSafeArea())
                     }
-                    // The header's sidebar.left button is the only toggle.
-                    .toolbar(removing: .sidebarToggle)
-                    .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
-                } content: {
+                  } else {
+                    // Same as Duo unfolded landscape: turn list joined to the detail.
                     NavigationStack {
-                        TurnTable(pushesSelection: false, showsToolbar: false)
+                        HStack(spacing: Design.Spacing.regular) {
+                            TurnTable(
+                                pushesSelection: false,
+                                showsToolbar: false,
+                                embedsInOuterNavigation: true
+                            )
+                            .frame(width: min(400, max(300, size.width * 0.32)))
+                            .background(Design.canvas)
+                            .environment(\.turnListConnectorReach, Design.Spacing.regular)
+                            .zIndex(1)
+
+                            SelectedTurn(showsToolbar: false)
+                                .frame(maxWidth: .infinity)
+                                .cardColumn()
+                        }
+                        .toolbar(.hidden, for: .navigationBar)
+                        .background(Design.canvas.ignoresSafeArea())
                     }
-                    .navigationSplitViewColumnWidth(min: 280, ideal: 400, max: 520)
-                } detail: {
-                    NavigationStack {
-                        SelectedTurn(showsToolbar: false)
-                    }
+                  }
                 }
-                .navigationSplitViewStyle(.balanced)
                 .environment(\.scrollBottomClearance, MiniPlayer.iPadFloatingScrollClearance)
                 .ignoresSafeArea(edges: .bottom)
                 .padding(.horizontal, Design.Spacing.regular)
@@ -313,8 +314,11 @@ struct ContentView: View {
                     }
                 }
                 .frame(width: 300)
-                .cardColumn()
+                // Canvas, unclipped: the selected row bridges the gap into the detail.
+                .background(Design.canvas)
+                .environment(\.turnListConnectorReach, Design.Spacing.regular)
                 .ignoresSafeArea(edges: .bottom)
+                .zIndex(1)
 
                 SelectedTurn(showsToolbar: false)
                     .environment(\.scrollBottomClearance, MiniPlayer.duoBottomClearance)
@@ -329,6 +333,8 @@ struct ContentView: View {
             .padding(.leading, Design.Spacing.regular)
             .padding(.trailing, 8)
             .ignoresSafeArea(edges: .bottom)
+            // One canvas behind both columns and the bars, like the iPad.
+            .background(Design.canvas.ignoresSafeArea())
             .toolbar {
                 EpisodeActionsToolbar(
                     browseEpisodes: { showsEpisodeBrowser = true },
@@ -380,7 +386,8 @@ struct ContentView: View {
                 PosturePanes(
                     context: local,
                     firstLeadingInset: DeviceKind.isDuo && vertical ? 12 : 0,
-                    secondTrailingInset: DeviceKind.isDuo && vertical ? 8 : 0
+                    secondTrailingInset: DeviceKind.isDuo && vertical ? 8 : 0,
+                    clipsFirst: !(DeviceKind.isDuo && vertical)
                 ) {
                     if vertical {
                         if model.episode == nil { episodes() }
@@ -389,6 +396,12 @@ struct ContentView: View {
                                 pushesSelection: false,
                                 showsToolbar: false,
                                 embedsInOuterNavigation: DeviceKind.isDuo
+                            )
+                            .environment(
+                                \.turnListConnectorReach,
+                                DeviceKind.isDuo
+                                    ? max(0, local.panes.second.minX - local.panes.first.maxX)
+                                    : nil
                             )
                         }
                     } else {
@@ -527,9 +540,9 @@ private struct LightModeAccessoryModifier: ViewModifier {
 private struct AppHeaderBar: View {
     @EnvironmentObject private var model: AppModel
     let endpoint: String
-    /// iPad: toggle Episodes sidebar (before the title).
-    var toggleEpisodesSidebar: (() -> Void)?
-    var episodesSidebarHidden = false
+    /// iPad: opens the episode list (in the trailing actions).
+    var browseEpisodes: (() -> Void)?
+    @State private var showsConnection = false
 
     private var macName: String {
         ConnectionStatusStyle.macName(from: endpoint)
@@ -537,16 +550,6 @@ private struct AppHeaderBar: View {
 
     var body: some View {
         HStack(alignment: .center) {
-            if let toggleEpisodesSidebar {
-                Button(action: toggleEpisodesSidebar) {
-                    Label(
-                        episodesSidebarHidden ? "Show Episodes" : "Hide Episodes",
-                        systemImage: "sidebar.left"
-                    )
-                }
-                .labelStyle(.iconOnly)
-                .accessibilityLabel(episodesSidebarHidden ? "Show Episodes column" : "Hide Episodes column")
-            }
             VStack(alignment: .leading, spacing: Design.Spacing.small) {
                 Text("scriptCast Remote")
                     .font(.scriptCast(.headline, weight: .bold))
@@ -565,14 +568,41 @@ private struct AppHeaderBar: View {
         .background(Design.canvas)
     }
 
+    /// Tapping the Connected capsule shows the Mac name, pairing QR and reload.
     @ViewBuilder
     private var headerCapsule: some View {
+        let button = Button { showsConnection = true } label: { headerActions }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows device pairing and reload")
+            .popover(isPresented: $showsConnection) {
+                VStack(alignment: .leading, spacing: Design.Spacing.medium) {
+                    Text(macName)
+                        .font(.scriptCast(.headline, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    Button {
+                        showsConnection = false
+                        model.showsPairing = true
+                    } label: {
+                        Label("QR Code", systemImage: "qrcode")
+                    }
+                    .buttonStyle(.bordered)
+                    Button {
+                        showsConnection = false
+                        Task { await model.reloadCurrentEpisode() }
+                    } label: {
+                        Label("Reload episode", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.episode == nil)
+                }
+                .padding(Design.Spacing.regular)
+                .frame(minWidth: 260, alignment: .leading)
+            }
         if #available(iOS 26.0, *) {
-            headerActions
-                .glassEffect(.regular, in: Capsule())
+            button.glassEffect(.regular.interactive(), in: Capsule())
         } else {
-            headerActions
-                .background(Design.glass, in: Capsule())
+            button.background(Design.glass, in: Capsule())
         }
     }
 
@@ -591,8 +621,7 @@ private struct AppHeaderBar: View {
     }
 
     private var trailingActions: some View {
-        // Choose episode (list.bullet) removed — sidebar.left covers episode browsing.
-        EpisodeHeaderActions()
+        EpisodeHeaderActions(browseEpisodes: browseEpisodes)
     }
 }
 

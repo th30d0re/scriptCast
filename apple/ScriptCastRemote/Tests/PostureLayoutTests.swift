@@ -158,6 +158,24 @@ final class PostureLayoutTests: XCTestCase {
         )
     }
 
+    /// Folding: the inner screen can report partial with no division. Not tent there.
+    func testPartialWithoutDivisionOnInnerScreenIsNotTent() {
+        XCTAssertEqual(
+            PostureContext.classify(
+                status: .partial, angle: 120, division: nil, gravity: nil,
+                windowSize: CGSize(width: 900, height: 700)
+            ),
+            .flat
+        )
+        XCTAssertEqual(
+            PostureContext.classify(
+                status: .partial, angle: 60, division: nil, gravity: nil,
+                windowSize: CGSize(width: 700, height: 466)
+            ),
+            .tent
+        )
+    }
+
     /// HUD shot 4: half-open inner display (horizontal division) must be laptop, not tent.
     func testHUDShot4PartialInnerHorizontalIsLaptop() {
         let division = CGRect(x: 0, y: 436, width: 669, height: 80)

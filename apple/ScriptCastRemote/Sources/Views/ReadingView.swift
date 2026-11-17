@@ -81,3 +81,168 @@ struct ReadingView: View {
         return result
     }
 }
+
+// MARK: - Playhead following
+
+/// Continuous follow-scroll for reading views. Each display frame the scroll view moves a
+/// fraction of the remaining distance between the playhead marker and a fixed reading line
+/// (exponential smoothing, with a speed cap), so the steps of the playhead become one smooth
+/// glide. A finger on the page pauses following; it resumes once the page comes to rest.
+///
+/// Use: put `.playheadMarker(progress:markerY:)` on the view that holds the current text and
+/// `.followsPlayhead(markerY:)` on the enclosing `ScrollView`.
+struct FollowsPlayhead: ViewModifier {
+    @Binding var markerY: CGFloat?
+    var readingLine: Double = 0.42
+    var timeConstant: Double = 0.6
+    var maxSpeed: CGFloat = 900
+    /// Follow only while this is true (pass `player.isPlaying`), so a paused page stays
+    /// wherever the reader left it.
+    var isActive: Bool = true
+    /// After the reader scrolls by hand, wait this long before following again.
+    var resumeDelay: Double = 0
+    /// When set, leave the page alone while the read line is on screen, and only scroll
+    /// (just enough) once it would pass this far above the bottom edge.
+    var keepVisibleBottom: CGFloat? = nil
+    /// Changing this (the turn id) returns the page to the top and holds it there briefly,
+    /// so a new turn always starts at its beginning.
+    var resetKey: AnyHashable? = nil
+    @State private var holdUntil = Date.distantPast
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var contentOffset: CGFloat = 0
+    @State private var viewportHeight: CGFloat = 0
+    @State private var maxOffset: CGFloat = .infinity
+    @State private var userScrolling = false
+    @State private var hasPlaced = false
+    @State private var lastUserScroll = Date.distantPast
+    /// Live copy of `isActive`: the follow loop's task captures this modifier once, so a
+    /// plain property would stay frozen at its first value.
+    @State private var activeNow = true
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            // Content coordinates: scrollTo(y:) measures from the content top, while
+            // contentOffset includes the top inset (negative at rest).
+            .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y + $0.contentInsets.top }) { _, value in
+                contentOffset = value
+            }
+            .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, value in
+                viewportHeight = value
+            }
+            .onScrollGeometryChange(for: CGFloat.self, of: {
+                max(0, $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom - $0.containerSize.height)
+            }) { _, value in
+                maxOffset = value
+            }
+            .onChange(of: isActive, initial: true) { _, value in activeNow = value }
+            .onChange(of: resetKey) { _, _ in
+                position.scrollTo(edge: .top)
+                holdUntil = .now.addingTimeInterval(0.8)
+            }
+            .onScrollPhaseChange { _, phase in
+                userScrolling = phase == .interacting || phase == .decelerating || phase == .tracking
+                if userScrolling { lastUserScroll = .now }
+            }
+            .task {
+                var last = Date()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(16))
+                    let now = Date()
+                    step(dt: min(now.timeIntervalSince(last), 0.1))
+                    last = now
+                }
+            }
+    }
+
+    private func step(dt: Double) {
+        guard !userScrolling, let markerY, viewportHeight > 0 else { return }
+        // Paused: only the first placement happens, then the page stays put.
+        if !activeNow && hasPlaced { return }
+        if Date.now.timeIntervalSince(lastUserScroll) < resumeDelay { return }
+        if Date.now < holdUntil { return }
+        let error: CGFloat
+        if let keepVisibleBottom {
+            let lowest = viewportHeight - keepVisibleBottom
+            let highest = viewportHeight * 0.15
+            if markerY > lowest { error = markerY - lowest }
+            else if markerY < highest { error = markerY - highest }
+            else { hasPlaced = true; return }
+        } else {
+            error = markerY - viewportHeight * readingLine
+        }
+        let target = min(max(0, contentOffset + error), maxOffset)
+        let remaining = target - contentOffset
+        guard abs(remaining) > 0.5 else { return }
+        // First placement (opening the view): jump straight to the reading line.
+        if !hasPlaced {
+            hasPlaced = true
+            position.scrollTo(y: target)
+            return
+        }
+        // Far away (a jump to another turn, or the list was scrolled by hand): jump close,
+        // then glide the rest.
+        if abs(remaining) > viewportHeight * 1.5 {
+            position.scrollTo(y: target - (remaining > 0 ? viewportHeight * 0.25 : -viewportHeight * 0.25))
+            return
+        }
+        if reduceMotion {
+            if abs(remaining) > viewportHeight * 0.3 { position.scrollTo(y: target) }
+            return
+        }
+        var move = remaining * CGFloat(1 - exp(-dt / timeConstant))
+        let cap = maxSpeed * CGFloat(dt)
+        move = max(-cap, min(cap, move))
+        position.scrollTo(y: contentOffset + move)
+    }
+}
+
+/// Invisible marker at `progress` of this view's height (reading is close to linear in the
+/// text), reporting its position in the enclosing scroll view.
+struct PlayheadMarker: ViewModifier {
+    var progress: Double
+    @Binding var markerY: CGFloat?
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            GeometryReader { box in
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: box.size.height * min(max(progress, 0), 1))
+                    Color.clear.frame(height: 1)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).midY }) { value in
+                            markerY = value
+                        }
+                    Spacer(minLength: 0)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    func followsPlayhead(
+        markerY: Binding<CGFloat?>,
+        readingLine: Double = 0.42,
+        isActive: Bool = true,
+        resumeDelay: Double = 0,
+        keepVisibleBottom: CGFloat? = nil,
+        resetKey: AnyHashable? = nil
+    ) -> some View {
+        modifier(FollowsPlayhead(
+            markerY: markerY,
+            readingLine: readingLine,
+            isActive: isActive,
+            resumeDelay: resumeDelay,
+            keepVisibleBottom: keepVisibleBottom,
+            resetKey: resetKey
+        ))
+    }
+
+    func playheadMarker(progress: Double, markerY: Binding<CGFloat?>) -> some View {
+        modifier(PlayheadMarker(progress: progress, markerY: markerY))
+    }
+}

@@ -5,6 +5,7 @@ struct CompactReadingView: View {
     @EnvironmentObject private var player: TurnPlayer
     var isViewer = false
     @State private var tentPeaks: [Float]?
+    @State private var markerY: CGFloat?
 
     /// Always the player's current turn — never a stale list selection.
     private var currentTurn: Turn? {
@@ -62,6 +63,7 @@ struct CompactReadingView: View {
                 .padding(Design.Spacing.extraLarge)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .followsPlayhead(markerY: $markerY, isActive: player.isPlaying)
         }
         // The tent viewer is always dark (navy glow), so its text and glass use the
         // dark palette even when the app is in light mode. Scoped, not window-wide.
@@ -95,6 +97,7 @@ struct CompactReadingView: View {
                 audioStale: model.isAudioStale(for: turn),
                 dimPastWords: true
             )
+            .playheadMarker(progress: player.progress, markerY: $markerY)
             // Real waveform scrubber in place of the progress bar. Play/pause lives in
             // the system bar, so there is no Play button here.
             WaveformScrubber(
@@ -144,6 +147,7 @@ struct CompactReadingView: View {
                         lineSpacing: DeviceKind.isDuo ? 6 : Design.Spacing.small,
                         audioStale: model.isAudioStale(for: turn)
                     )
+                    .playheadMarker(progress: player.progress, markerY: $markerY)
                 } else {
                     ContentUnavailableView(
                         "Choose a turn",
@@ -155,6 +159,7 @@ struct CompactReadingView: View {
             .padding(Design.Spacing.extraLarge)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .followsPlayhead(markerY: $markerY, isActive: player.isPlaying)
         .background(Design.canvas)
     }
 

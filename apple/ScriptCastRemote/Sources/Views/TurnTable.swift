@@ -16,6 +16,8 @@ struct TurnTable: View {
     @State private var selectedSpeaker: String? = nil
     @State private var turnSearchText = ""
     @State private var searchExpanded = false
+    @State private var listMarkerY: CGFloat?
+    @Environment(\.turnListConnectorReach) private var connectorReach
 
     /// Duo folded closed portrait: filter/search live in the top bar (not the floating glass).
     private var isDuoFolded: Bool {
@@ -39,29 +41,40 @@ struct TurnTable: View {
     var body: some View {
         Group {
             if let episode = model.episode {
-                List {
+                ScrollView {
+                LazyVStack(spacing: 0) {
                     ForEach(filteredTurns) { turn in
                         TurnRow(
                             turn: turn,
                             isSelected: player.currentTurnID == turn.id,
-                            isEdited: model.editedTurnIndices.contains(turn.index)
+                            isEdited: model.editedTurnIndices.contains(turn.index),
+                            // Reach past the row's trailing padding to the detail pane.
+                            connectorReach: connectorReach.map { $0 + 16 }
                         ) {
                             player.select(turn, autoplay: true)
                             Task { await model.loadTurnTextIfNeeded(for: turn) }
                             if pushesSelection { model.showsSelectedTurn = true }
                         }
-                        .listRowInsets(EdgeInsets(
+                        // The playing row carries the playhead marker the list follows.
+                        .modifier(ConditionalPlayheadMarker(
+                            active: player.currentTurnID == turn.id,
+                            progress: 0.5,
+                            markerY: $listMarkerY
+                        ))
+                        .padding(EdgeInsets(
                             top: 4,
                             leading: isDuoFolded ? Design.Spacing.duoFoldedInset : 16,
                             bottom: 4,
                             trailing: isDuoFolded ? Design.Spacing.duoFoldedTrailingInset : 16
                         ))
-                        .listRowBackground(Design.canvas.opacity(0))
-                        .listRowSeparator(.hidden)
+                        .zIndex(player.currentTurnID == turn.id ? 1 : 0)
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
+                }
+                // Same as the iPhone rail: the current turn holds the middle and the list
+                // glides under it; after a hand scroll it waits 3 s before returning.
+                .followsPlayhead(markerY: $listMarkerY, readingLine: 0.5, isActive: true, resumeDelay: 3)
+                .modifier(ConnectorClip(reach: connectorReach))
                 .background {
                     if isDuoFolded {
                         Design.canvas.ignoresSafeArea()
@@ -70,6 +83,9 @@ struct TurnTable: View {
                     }
                 }
                 .contentMargins(.bottom, scrollBottomClearance, for: .scrollContent)
+                // Connected list: start the first row below the detail pane's rounded
+                // corner, so the tab's top fillet lands on the pane's straight edge.
+                .contentMargins(.top, connectorReach == nil ? 0 : 32, for: .scrollContent)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if !DeviceKind.isDuo {
                         floatingFilterBar
@@ -77,8 +93,10 @@ struct TurnTable: View {
                             .padding(.vertical, Design.Spacing.small)
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    // Flat landscape / book keep the floating glass; folded uses the top bar.
+                // Duo landscape / book: the list runs the full height and the speaker /
+                // search glass floats over it (an overlay, not an inset), like the waveform.
+                .contentMargins(.bottom, DeviceKind.isDuo && !isDuoFolded ? 72 : 0, for: .scrollContent)
+                .overlay(alignment: .bottomLeading) {
                     if DeviceKind.isDuo && !isDuoFolded {
                         duoCornerFilterGlass
                             .padding(.leading, Design.Spacing.regular)
@@ -100,23 +118,8 @@ struct TurnTable: View {
             }
         }
         .toolbar {
-            if isDuoFolded {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Menu {
-                        Button("All speakers") { selectedSpeaker = nil }
-                        ForEach(speakers, id: \.self) { speaker in
-                            Button(speaker) { selectedSpeaker = speaker }
-                        }
-                    } label: {
-                        Label(
-                            selectedSpeaker.map { "Speaker filter, \($0)" } ?? "Speaker filter, All speakers",
-                            systemImage: "person.2"
-                        )
-                    }
-                }
-            }
             if showsToolbar && usesSystemTabs {
-                EpisodeActionsToolbar(includesSettings: DeviceKind.isDuo)
+                EpisodeActionsToolbar(includesSettings: DeviceKind.isDuo, includesJobs: !isDuoFolded)
                 DuoPlaybackToolbar()
             } else if showsToolbar {
                 EpisodeActionsToolbar(
@@ -457,6 +460,7 @@ struct SelectedTurn: View {
     var showsToolbar = true
     @EnvironmentObject private var player: TurnPlayer
     @State private var showsEditor = false
+    @State private var detailMarkerY: CGFloat?
 
     var body: some View {
         Group {
@@ -522,6 +526,7 @@ struct SelectedTurn: View {
                                         lineSpacing: 6,
                                         audioStale: model.isAudioStale(for: turn)
                                     )
+                                    .playheadMarker(progress: player.progress, markerY: $detailMarkerY)
                                 }
                             }
 
@@ -569,13 +574,28 @@ struct SelectedTurn: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentMargins(.bottom, scrollBottomClearance, for: .scrollContent)
+                    .followsPlayhead(
+                        markerY: $detailMarkerY,
+                        isActive: player.isPlaying,
+                        // Duo folded: scroll only when the read line would slip under the
+                        // waveform bubble; a short turn stays put.
+                        // Scroll only when the read line would slip under the waveform
+                        // bubble; a turn that fits stays put (every layout).
+                        keepVisibleBottom: scrollBottomClearance + 48,
+                        resetKey: turn.id
+                    )
                 }
                 .background {
-                    Design.surface
-                        .clipShape(RoundedRectangle(cornerRadius: Design.Radius.card))
-                        .ignoresSafeArea(edges: .bottom)
+                    if DeviceKind.isDuo && horizontalSizeClass == .compact {
+                        // Duo folded: the detail fills the whole display.
+                        Design.surface.ignoresSafeArea()
+                    } else {
+                        Design.surface
+                            .clipShape(RoundedRectangle(cornerRadius: Design.Radius.card))
+                            .ignoresSafeArea(edges: .bottom)
+                    }
                 }
-                .padding(.horizontal, horizontalSizeClass == .compact ? Design.Spacing.medium : 0)
+                .padding(.horizontal, horizontalSizeClass == .compact && !DeviceKind.isDuo ? Design.Spacing.medium : 0)
                 .navigationTitle("")
                 .navigationBarBackButtonHidden(horizontalSizeClass == .compact)
                 .task(id: turn.id) {
@@ -672,27 +692,8 @@ struct SelectedTurn: View {
             }
             .padding()
             .background(Design.surface, in: RoundedRectangle(cornerRadius: Design.Radius.card))
-        } else {
-            HStack {
-                VStack(alignment: .leading, spacing: Design.Spacing.small) {
-                    Text("Jobs")
-                        .font(.scriptCast(.headline, weight: .semibold))
-                    Text("Plan before you render")
-                        .font(.scriptCast(.caption))
-                        .foregroundStyle(Design.secondary)
-                }
-                Spacer()
-                Button("Open") {
-                    model.showsJobs = true
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Design.accent)
-                .foregroundStyle(.white)
-                .clipShape(Capsule())
-            }
-            .padding()
-            .background(Design.surface, in: RoundedRectangle(cornerRadius: Design.Radius.card))
         }
+        // Idle: nothing here. Jobs is already in the toolbar.
     }
 }
 
@@ -715,7 +716,7 @@ struct AudioStaleWarning: View {
     }
 }
 
-private struct TurnEditorSheet: View {
+struct TurnEditorSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
@@ -753,6 +754,8 @@ private struct TurnRow: View {
     let turn: Turn
     let isSelected: Bool
     let isEdited: Bool
+    /// Duo landscape / book: the selected row joins the detail pane this far to its right.
+    var connectorReach: CGFloat? = nil
     let action: () -> Void
 
     var body: some View {
@@ -807,14 +810,16 @@ private struct TurnRow: View {
             }
             .padding(Design.Spacing.regular)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Design.Radius.card)
-                    .fill(isSelected ? Design.tint : Design.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Design.Radius.card)
-                    .stroke(isSelected ? Design.accent : Design.line, lineWidth: isSelected ? 1.5 : 0.5)
-            )
+            .background { rowBackground }
+            .overlay {
+                if connectorReach == nil {
+                    RoundedRectangle(cornerRadius: Design.Radius.card)
+                        .stroke(isSelected ? Design.accent : Design.line, lineWidth: isSelected ? 1.5 : 0.5)
+                } else if !isSelected {
+                    RoundedRectangle(cornerRadius: Design.Radius.card)
+                        .stroke(Design.line, lineWidth: 0.5)
+                }
+            }
         }
         .buttonStyle(.plain)
         .task(id: turn.id) {
@@ -827,6 +832,99 @@ private struct TurnRow: View {
     }
 }
 
+extension TurnRow {
+    @ViewBuilder
+    fileprivate var rowBackground: some View {
+        if let reach = connectorReach {
+            if isSelected {
+                // Same colour as the detail pane, running into it through the gap.
+                ConnectedTab(fillet: 14, corner: Design.Radius.card, intoPane: Design.Radius.card)
+                    .fill(Design.surface)
+                    .padding(.trailing, -(reach + Design.Radius.card))
+                    .padding(.vertical, -14)
+            } else {
+                RoundedRectangle(cornerRadius: Design.Radius.card).fill(Design.canvas)
+            }
+        } else {
+            RoundedRectangle(cornerRadius: Design.Radius.card)
+                .fill(isSelected ? Design.tint : Design.surface)
+        }
+    }
+}
+
+/// Selected-row tab that opens on its right edge into the detail pane: rounded on the left,
+/// with concave fillets top and bottom where it meets the pane.
+struct ConnectedTab: Shape {
+    var fillet: CGFloat
+    var corner: CGFloat
+    /// Same-colour strip that runs this far into the detail pane. Invisible against the
+    /// pane, but when the tab reaches the pane's rounded top corner it fills the curve in.
+    var intoPane: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let f = fillet
+        let c = corner
+        let right = rect.maxX - intoPane
+        let top = rect.minY + f
+        let bottom = rect.maxY - f
+        var path = Path()
+        path.move(to: CGPoint(x: right, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: right - f, y: top), control: CGPoint(x: right, y: top))
+        path.addLine(to: CGPoint(x: rect.minX + c, y: top))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: top + c), control: CGPoint(x: rect.minX, y: top))
+        path.addLine(to: CGPoint(x: rect.minX, y: bottom - c))
+        path.addQuadCurve(to: CGPoint(x: rect.minX + c, y: bottom), control: CGPoint(x: rect.minX, y: bottom))
+        path.addLine(to: CGPoint(x: right - f, y: bottom))
+        path.addQuadCurve(to: CGPoint(x: right, y: rect.maxY), control: CGPoint(x: right, y: bottom))
+        path.closeSubpath()
+        if intoPane > 0 {
+            path.addRect(CGRect(x: right, y: top, width: intoPane, height: max(0, bottom - top)))
+        }
+        return path
+    }
+}
+
+/// Lets the connected tab draw past the list's right edge while still clipping top and bottom.
+private struct ConnectorClip: ViewModifier {
+    var reach: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let reach {
+            content
+                .scrollClipDisabled()
+                .clipShape(TrailingOverhang(overhang: reach + Design.Radius.card))
+        } else {
+            content
+        }
+    }
+}
+
+/// The list's own rect, plus the gap to the detail pane. In the gap the clip starts and
+/// ends a corner radius in from the top and bottom, where the pane's edge is straight, so a
+/// tab scrolled to the edge never shows a square corner beside the pane's rounded one.
+private struct TrailingOverhang: Shape {
+    var overhang: CGFloat
+    var corner: CGFloat = Design.Radius.card
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        path.addRect(CGRect(
+            x: rect.maxX,
+            // Top: flush with the detail pane's top edge. Bottom: stop a corner radius
+            // short, where the pane's edge is still straight.
+            y: rect.minY,
+            width: overhang,
+            height: max(0, rect.height - corner)
+        ))
+        return path
+    }
+}
+
+extension EnvironmentValues {
+    /// Duo landscape / book: gap between the turn list and the detail pane, which the
+    /// selected row bridges. Nil elsewhere (plain cards).
+    @Entry var turnListConnectorReach: CGFloat? = nil
+}
+
 /// Folded Duo: navigation-bar search field next to the episode title.
 private struct DuoFoldedSearchableModifier: ViewModifier {
     var enabled: Bool
@@ -837,6 +935,22 @@ private struct DuoFoldedSearchableModifier: ViewModifier {
         if enabled {
             content
                 .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search turns…")
+        } else {
+            content
+        }
+    }
+}
+
+
+/// Playhead marker only on the active row.
+private struct ConditionalPlayheadMarker: ViewModifier {
+    var active: Bool
+    var progress: Double
+    @Binding var markerY: CGFloat?
+
+    func body(content: Content) -> some View {
+        if active {
+            content.playheadMarker(progress: progress, markerY: $markerY)
         } else {
             content
         }

@@ -13,7 +13,7 @@ struct MiniPlayer: View {
     }
 
     /// Player body (~100–112) + 8 pt edge gap so the last scroll row clears the glass.
-    static let iPadFloatingScrollClearance: CGFloat = 120
+    static let iPadFloatingScrollClearance: CGFloat = 84
 
     /// Even gap from screen / pane edges for floating players (iPad + Duo landscape/book).
     static let iPadFloatingEdgeInset: CGFloat = 8
@@ -25,11 +25,11 @@ struct MiniPlayer: View {
     static let duoFlushTopCornerRadius: CGFloat = 32
 
     /// Duo scroll clearance when the bottom player is visible.
-    static let duoBottomClearance: CGFloat = iPadFloatingScrollClearance
+    static let duoBottomClearance: CGFloat = 90
 
-    /// Folded flush: visible height above the home indicator (grabber + taller waveform + speaker + text).
-    static let duoFlushScrollClearance: CGFloat = 100
-    /// Folded flush waveform height (grabber sits ~6 pt above it).
+    /// Folded flush: visible height above the home indicator (waveform + speaker line).
+    static let duoFlushScrollClearance: CGFloat = 96
+    /// Folded flush waveform height.
     static let duoFlushWaveformHeight: CGFloat = 38
 
     var style: Style = .standard
@@ -63,18 +63,26 @@ struct MiniPlayer: View {
                     .trailing,
                     isFloating ? 0 : (isDuoFlush ? Design.Spacing.duoFoldedTrailingInset : Design.Spacing.regular)
                 )
-                .padding(.bottom, isFloating || isDuoFlush ? 0 : Design.Spacing.small)
+                .padding(.bottom, isFloating ? 0 : Design.Spacing.small)
                 // API only accepts RoundedRectangle for matchedTransitionSource clip shapes.
                 .simultaneousGesture(
-                    DragGesture(minimumDistance: 30)
-                        .onEnded { value in
-                            if value.translation.height < -50,
+                    DragGesture(minimumDistance: 20)
+                        .onChanged { value in
+                            // Open as soon as the finger is clearly moving up, so the cover
+                            // follows the gesture instead of appearing after release.
+                            if !showsExpandedPlayer, !onDuo, style == .standard,
+                               value.translation.height < -36,
                                abs(value.translation.height) > abs(value.translation.width) {
                                 showsExpandedPlayer = true
                             }
                         }
                 )
-                .fullScreenCover(isPresented: $showsExpandedPlayer) {
+                // Duo: the full-screen player is off for now (the cover tent viewer is the only
+                // full-screen reading view).
+                .fullScreenCover(isPresented: Binding(
+                    get: { showsExpandedPlayer && !onDuo },
+                    set: { showsExpandedPlayer = $0 }
+                )) {
                     // Direct ExpandedPlayer (every pose) — no PostureLayout wrapper that
                     // re-renders mid-zoom; system interactive zoom handles swipe-down dismiss.
                     ExpandedPlayer()
@@ -106,9 +114,9 @@ struct MiniPlayer: View {
     @ViewBuilder
     private func playerSurface(turn: Turn) -> some View {
         switch style {
-        case .iPadFloating, .duoFloating:
-            floatingGlassSurface(turn: turn, duoConcentric: style == .duoFloating)
-        case .duoFlush:
+        case .iPadFloating:
+            iPadBubble(turn: turn)
+        case .duoFloating, .duoFlush:
             duoFlushSurface(turn: turn)
         case .standard:
             if #available(iOS 26.0, *), !reduceTransparency {
@@ -151,16 +159,11 @@ struct MiniPlayer: View {
     /// Glass only (no solid fill behind the glass effect); flush to the bottom edge.
     @ViewBuilder
     private func duoFlushSurface(turn: Turn) -> some View {
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: Self.duoFlushTopCornerRadius,
-            bottomLeadingRadius: 0,
-            bottomTrailingRadius: 0,
-            topTrailingRadius: Self.duoFlushTopCornerRadius,
-            style: .continuous
-        )
+        // Floating bubble: rounded on all corners, sitting above the home indicator.
+        // Capsule: a bubble, not a squircle.
+        let shape = Capsule(style: .continuous)
+        // Content sits above the home indicator; only the glass runs under it.
         let pane = duoFlushContent(turn: turn)
-            // Layout extends under the home indicator so text can fill it; waveform stays on top.
-            .ignoresSafeArea(edges: .bottom)
         if #available(iOS 26.0, *), !reduceTransparency {
             // Glass pane only — no opaque fill underneath (that looked like a second rectangle).
             pane.background {
@@ -168,32 +171,50 @@ struct MiniPlayer: View {
                 // foreground style (dark ink), which showed as a solid navy box.
                 Color.clear
                     .glassEffect(.regular.tint(Design.glass.opacity(0.35)), in: shape)
-                    .ignoresSafeArea(edges: .bottom)
             }
         } else {
             pane.background {
-                shape
-                    .fill(.ultraThinMaterial)
-                    .ignoresSafeArea(edges: .bottom)
+                shape.fill(.ultraThinMaterial)
             }
         }
     }
 
-    /// Folded layout: grabber at top (~6 pt), taller waveform under it, then speaker · turn + text.
+    /// Folded layout: no grabber, no caption. A scrubbable waveform with one compact
+    /// "Speaker · Turn 003" line under it; on the turn detail, the waveform alone.
     private func duoFlushContent(turn: Turn) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                showsExpandedPlayer = true
-            } label: {
-                Capsule()
-                    .fill(Design.secondary.opacity(0.5))
-                    .frame(width: 36, height: 4)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Expand player")
+        VStack(alignment: .leading, spacing: 2) {
+            WaveformScrubber(
+                peaks: flushPeaks,
+                progress: player.progress,
+                duration: player.duration,
+                canSeek: player.canSeek,
+                onSeek: { player.seek(to: $0) },
+                // Folded: tap opens the full player. Unfolded (floating): tap does nothing.
+                onTap: nil
+            )
+            .frame(height: Self.duoFlushWaveformHeight)
+            .frame(maxWidth: .infinity)
 
+        }
+        .padding(.horizontal, Design.Spacing.large)
+        .padding(.vertical, Design.Spacing.medium)
+        .foregroundStyle(Design.ink)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Mini player")
+        .task(id: turn.id) {
+            let url = audioURL(for: turn)
+            flushPeaks = TurnWaveform.peaks(turnID: turn.id, url: url)
+            await TurnWaveform.load(turnID: turn.id, url: url)
+            flushPeaks = TurnWaveform.peaks(turnID: turn.id, url: url)
+        }
+    }
+
+    /// iPad: capsule with the scrubbable waveform and the full transport. No grabber and no
+    /// expanded player.
+    @ViewBuilder
+    private func iPadBubble(turn: Turn) -> some View {
+        let shape = Capsule(style: .continuous)
+        let pane = HStack(spacing: Design.Spacing.regular) {
             WaveformScrubber(
                 peaks: flushPeaks,
                 progress: player.progress,
@@ -203,50 +224,51 @@ struct MiniPlayer: View {
             )
             .frame(height: Self.duoFlushWaveformHeight)
             .frame(maxWidth: .infinity)
-
-            // Non-interactive metadata may run into the bottom safe area.
-            Button {
-                showsExpandedPlayer = true
-            } label: {
-                VStack(alignment: .leading, spacing: Design.Spacing.small) {
-                    HStack(spacing: 4) {
-                        Text(turn.speaker)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text("· Turn \(String(format: "%03d", turn.index))")
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .layoutPriority(1)
-                    }
-                    .font(.scriptCast(.caption, weight: .semibold))
-                    .foregroundStyle(Design.accent)
-
-                    Text(miniPlayerCaption(for: turn))
-                        .font(.scriptCast(.callout))
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .foregroundStyle(Design.ink)
-                        .multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            HStack(spacing: Design.Spacing.small) {
+                bubbleButton("Previous turn", "backward.end.fill") { player.previous() }
+                    .disabled(player.currentTurnID == model.turns.first?.id)
+                bubbleButton("Skip back 15 seconds", "15.arrow.trianglehead.counterclockwise") { player.skip(seconds: -15) }
+                bubbleButton(player.isPlaying ? "Pause" : "Play", player.isPlaying ? "pause.fill" : "play.fill", prominent: true) { player.toggle() }
+                bubbleButton("Skip forward 15 seconds", "15.arrow.trianglehead.clockwise") { player.skip(seconds: 15) }
+                bubbleButton("Next turn", "forward.end.fill") { player.next() }
+                    .disabled(player.currentTurnID == model.turns.last?.id)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Expand player. \(turn.speaker), turn \(turn.index). \(model.displayText(for: turn))")
         }
-        .padding(.horizontal, Design.Spacing.large)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        .padding(.leading, Design.Spacing.extraLarge)
+        .padding(.trailing, Design.Spacing.medium)
+        .padding(.vertical, Design.Spacing.small)
         .foregroundStyle(Design.ink)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Mini player")
-        .accessibilityAction(named: "Expand player") { showsExpandedPlayer = true }
         .task(id: turn.id) {
             let url = audioURL(for: turn)
             flushPeaks = TurnWaveform.peaks(turnID: turn.id, url: url)
             await TurnWaveform.load(turnID: turn.id, url: url)
             flushPeaks = TurnWaveform.peaks(turnID: turn.id, url: url)
         }
+        if #available(iOS 26.0, *), !reduceTransparency {
+            pane.background { Color.clear.glassEffect(.regular.tint(Design.glass.opacity(0.35)), in: shape) }
+        } else {
+            pane.background { shape.fill(.ultraThinMaterial) }
+        }
+    }
+
+    private func bubbleButton(
+        _ title: String,
+        _ systemImage: String,
+        prominent: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: prominent ? 20 : 16, weight: .semibold))
+                .foregroundStyle(prominent ? Design.canvas : Design.ink)
+                .frame(width: prominent ? 52 : 40, height: prominent ? 52 : 40)
+                .background {
+                    if prominent { Circle().fill(Design.accent) }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     private func content(turn: Turn) -> some View {

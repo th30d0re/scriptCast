@@ -8,6 +8,8 @@ struct EpisodeList: View {
     let endpoint: String
     var pushesTurns = false
     var showsToolbar = true
+    /// Regular iPhone: no RECENT header, canvas fills the whole screen.
+    var compactPhone = false
     @State private var searchText = ""
 
     private var isDuoFolded: Bool {
@@ -29,7 +31,7 @@ struct EpisodeList: View {
 
     var body: some View {
         List(selection: $model.selectedEpisodeID) {
-            Section("RECENT") {
+            Section {
                 if filteredEpisodes.isEmpty {
                     ContentUnavailableView(
                         searchText.isEmpty ? "No episodes" : "No matching episodes",
@@ -60,6 +62,10 @@ struct EpisodeList: View {
                     .listRowSeparator(.hidden)
                     .tag(episode.episodeID)
                 }
+            } header: {
+                if !compactPhone {
+                    Text("RECENT")
+                }
             }
 
             if showsTailscaleSetupNote {
@@ -89,7 +95,7 @@ struct EpisodeList: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background {
-            if isDuoFolded {
+            if isDuoFolded || compactPhone {
                 Design.canvas.ignoresSafeArea()
             } else {
                 Design.canvas.ignoresSafeArea(edges: .bottom)

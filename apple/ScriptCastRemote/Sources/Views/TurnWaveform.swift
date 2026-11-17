@@ -242,6 +242,8 @@ struct WaveformScrubber: View {
     var duration: Double
     var canSeek: Bool
     var onSeek: (Double) -> Void
+    /// When set, a tap calls this instead of seeking; a drag still scrubs.
+    var onTap: (() -> Void)? = nil
 
     var body: some View {
         GeometryReader { geometry in
@@ -259,12 +261,16 @@ struct WaveformScrubber: View {
                         width: max(1, width * 0.55),
                         height: height
                     )
-                    let color = Double(index) < bounded * Double(count) ? Design.accent : Design.line
+                    let color = Double(index) < bounded * Double(count) ? Design.accent : Design.secondary.opacity(0.45)
                     context.fill(Path(roundedRect: rect, cornerRadius: width / 4), with: .color(color))
                 }
             }
             .contentShape(Rectangle())
             .gesture(scrubGesture(width: geometry.size.width))
+            .simultaneousGesture(
+                TapGesture().onEnded { onTap?() },
+                including: onTap == nil ? .none : .all
+            )
             .accessibilityLabel("Playback position")
             .accessibilityValue("\(Int((progress.isFinite ? min(max(progress, 0), 1) : 0) * 100)) percent")
             .accessibilityAdjustableAction { direction in
@@ -281,7 +287,7 @@ struct WaveformScrubber: View {
     }
 
     private func scrubGesture(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: onTap == nil ? 0 : 6)
             .onChanged { value in
                 guard canSeek, duration > 0, width > 0 else { return }
                 let fraction = min(max(value.location.x / width, 0), 1)

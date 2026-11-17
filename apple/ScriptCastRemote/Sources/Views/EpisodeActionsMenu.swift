@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Icon-only episode actions as separate toolbar buttons (no Menu).
 struct EpisodeActionsToolbar: ToolbarContent {
@@ -15,6 +16,8 @@ struct EpisodeActionsToolbar: ToolbarContent {
     /// Duo inner display (flat / book / laptop): Light mode toggle.
     var lightMode: Binding<Bool>?
     var endpoint: String = RemoteClient.defaultEndpoint
+    /// Folded Duo turn list drops Jobs so the full transport fits the vertical bar.
+    var includesJobs = true
 
     var body: some ToolbarContent {
         // Same ToolbarItemGroup + .primaryAction for every button so the system
@@ -49,17 +52,15 @@ struct EpisodeActionsToolbar: ToolbarContent {
                     Label("Choose episode", systemImage: "list.bullet")
                 }
             }
-            Button {
-                model.showsPairing = true
-            } label: {
-                Label("Pair device", systemImage: "qrcode")
+            // Pairing lives in Settings now; no QR button in this group.
+            if includesJobs {
+                Button {
+                    model.showsJobs = true
+                } label: {
+                    Label("Jobs", systemImage: "hammer")
+                }
+                .disabled(model.episode == nil)
             }
-            Button {
-                model.showsJobs = true
-            } label: {
-                Label("Jobs", systemImage: "hammer")
-            }
-            .disabled(model.episode == nil)
             if includesSettings && !usesSystemTabs {
                 Button {
                     model.showsSettings = true
@@ -71,29 +72,26 @@ struct EpisodeActionsToolbar: ToolbarContent {
     }
 }
 
-/// Play/pause and skip-forward 15 for the Duo system vertical bar (near tabs).
-/// Folded portrait: play/pause only (no +15).
+/// Duo system vertical bar: full transport (previous, -15, play/pause, +15, next).
+/// Hidden in laptop posture, where the centre deck already has the transport.
 struct DuoPlaybackToolbar: ToolbarContent {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: TurnPlayer
     @Environment(\.postureContext) private var postureContext
-
-    private var isFoldedPortrait: Bool {
-        postureContext.posture == .folded
-    }
+    /// Folded turn list: play/pause only (the bar has no room for five buttons there).
+    var playOnly = false
 
     var body: some ToolbarContent {
-        if DeviceKind.isDuo, model.episode != nil, player.currentTurnID != nil {
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
-                    player.toggle()
-                }
-                if !isFoldedPortrait {
-                    Button("Skip forward 15 seconds", systemImage: "15.arrow.trianglehead.clockwise") {
-                        player.skip(seconds: 15)
+        if playOnly {
+            if DeviceKind.isDuo, model.episode != nil, player.currentTurnID != nil {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
+                        player.toggle()
                     }
                 }
             }
+        } else if postureContext.posture != .laptop {
+            DuoFullPlaybackToolbar()
         }
     }
 }
@@ -110,7 +108,15 @@ struct DuoFullPlaybackToolbar: ToolbarContent {
     var body: some ToolbarContent {
         if DeviceKind.isDuo, model.episode != nil, player.currentTurnID != nil {
             ToolbarItemGroup(placement: .bottomBar) {
-                Button("Previous turn", systemImage: "backward.end.fill") { player.previous() }
+                // The bar is vertical: previous points up, next points down, along the
+                // timeline's direction.
+                Button { player.previous() } label: {
+                    Label {
+                        Text("Previous turn")
+                    } icon: {
+                        Image(uiImage: .verticalSymbol("backward.end.fill"))
+                    }
+                }
                     .disabled(currentIndex == nil || currentIndex == 0)
                 Button("Skip back 15 seconds", systemImage: "15.arrow.trianglehead.counterclockwise") {
                     player.skip(seconds: -15)
@@ -121,7 +127,13 @@ struct DuoFullPlaybackToolbar: ToolbarContent {
                 Button("Skip forward 15 seconds", systemImage: "15.arrow.trianglehead.clockwise") {
                     player.skip(seconds: 15)
                 }
-                Button("Next turn", systemImage: "forward.end.fill") { player.next() }
+                Button { player.next() } label: {
+                    Label {
+                        Text("Next turn")
+                    } icon: {
+                        Image(uiImage: .verticalSymbol("forward.end.fill"))
+                    }
+                }
                     .disabled(currentIndex == nil || currentIndex == model.turns.count - 1)
             }
         }
@@ -138,11 +150,6 @@ struct EpisodeHeaderActions: View {
             if let browseEpisodes {
                 headerButton("Choose episode", systemImage: "list.bullet", action: browseEpisodes)
             }
-            headerButton("Pair device", systemImage: "qrcode") { model.showsPairing = true }
-            headerButton("Reload episode", systemImage: "arrow.clockwise") {
-                Task { await model.reloadCurrentEpisode() }
-            }
-            .disabled(model.episode == nil)
             headerButton("Jobs", systemImage: "hammer") { model.showsJobs = true }
                 .disabled(model.episode == nil)
             headerButton("Settings", systemImage: "gear") { model.showsSettings = true }
@@ -161,4 +168,26 @@ struct EpisodeHeaderActions: View {
 
 extension EnvironmentValues {
     @Entry var usesSystemTabs = false
+}
+
+extension UIImage {
+    /// An SF Symbol turned a quarter clockwise, as a template image. Toolbar items ignore
+    /// SwiftUI's rotationEffect, so the rotation is baked into the image.
+    static func verticalSymbol(_ name: String) -> UIImage {
+        let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        guard let symbol = UIImage(systemName: name, withConfiguration: config) else { return UIImage() }
+        let size = CGSize(width: symbol.size.height, height: symbol.size.width)
+        let rotated = UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            cg.translateBy(x: size.width / 2, y: size.height / 2)
+            cg.rotate(by: .pi / 2)
+            symbol.draw(in: CGRect(
+                x: -symbol.size.width / 2,
+                y: -symbol.size.height / 2,
+                width: symbol.size.width,
+                height: symbol.size.height
+            ))
+        }
+        return rotated.withRenderingMode(.alwaysTemplate)
+    }
 }

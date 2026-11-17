@@ -39,12 +39,19 @@ struct TentSpeechGlow: View {
                 let drift = isPlaying && !reduceMotion
                     ? min(max(timeline.date.timeIntervalSince(sampleDate), 0), 0.15)
                     : 0
-                glow(time: playbackTime + drift)
-                    .blur(radius: 42)
+                // Render the glow at quarter resolution and scale up: the result is
+                // the same soft wash, at a fraction of the blur cost (smooth cover slides).
+                GeometryReader { box in
+                    glow(time: playbackTime + drift)
+                        .frame(width: box.size.width / 4, height: box.size.height / 4)
+                        .blur(radius: 10.5)
+                        .scaleEffect(4, anchor: .topLeading)
+                }
             }
             // Keep the text panel readable over the brightest glow.
             Color.black.opacity(0.22)
         }
+        .drawingGroup()
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)

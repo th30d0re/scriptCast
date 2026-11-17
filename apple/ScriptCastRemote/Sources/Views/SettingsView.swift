@@ -46,6 +46,11 @@ struct SettingsView: View {
                         .font(.scriptCast(.footnote))
                         .foregroundStyle(Design.secondary)
                 }
+
+                Section {
+                } footer: {
+                    AboutFooter()
+                }
             }
             .navigationTitle("Settings")
             .toolbar {
@@ -56,5 +61,32 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+}
+
+private struct AboutFooter: View {
+    @State private var showsAuthor = false
+
+    private var versionLine: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Version \(version) (\(build))"
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(versionLine)
+            Text("Designed and developed by \(showsAuthor ? "Emmanuel Theodore" : "Eocon Technologies") 🧑🏾‍💻")
+                .contentTransition(.opacity)
+                .onTapGesture(count: 2) {
+                    withAnimation(.easeInOut(duration: 0.2)) { showsAuthor.toggle() }
+                }
+        }
+        .font(.scriptCast(.footnote))
+        .foregroundStyle(Design.secondary)
+        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center)
+        .padding(.top, 8)
     }
 }

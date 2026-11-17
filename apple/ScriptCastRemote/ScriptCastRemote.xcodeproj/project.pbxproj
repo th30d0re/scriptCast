@@ -27,6 +27,7 @@
 		14F9QRSCAN30AC911100A1B301 /* PairingQRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F9QRSCAN30AC911100A1B302 /* PairingQRScanner.swift */; };
 		14F9TENTBD30AC911100A1B301 /* TentReadAloudBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F9TENTBD30AC911100A1B302 /* TentReadAloudBackdrop.swift */; };
 		14F9GLOW0030AC911100A1B301 /* TentSpeechGlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F9GLOW0030AC911100A1B302 /* TentSpeechGlow.swift */; };
+		14F9CPR00030AC911100A1B301 /* CompactPhoneRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F9CPR00030AC911100A1B302 /* CompactPhoneRoot.swift */; };
 		14FCAEA630AB5DD500E4F228 /* WaveformBars.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A0D43A30AB5DCE0006F92F /* WaveformBars.swift */; };
 		A10000000000000000000001 /* ScriptCastRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* ScriptCastRemoteApp.swift */; };
 		A10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* ContentView.swift */; };
@@ -76,6 +77,7 @@
 		14F9QRSCAN30AC911100A1B302 /* PairingQRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingQRScanner.swift; sourceTree = "<group>"; };
 		14F9TENTBD30AC911100A1B302 /* TentReadAloudBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentReadAloudBackdrop.swift; sourceTree = "<group>"; };
 		14F9GLOW0030AC911100A1B302 /* TentSpeechGlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TentSpeechGlow.swift; sourceTree = "<group>"; };
+		14F9CPR00030AC911100A1B302 /* CompactPhoneRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactPhoneRoot.swift; sourceTree = "<group>"; };
 		A20000000000000000000001 /* ScriptCastRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptCastRemoteApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -186,6 +188,7 @@
 				14F9QRSCAN30AC911100A1B302 /* PairingQRScanner.swift */,
 				14F9TENTBD30AC911100A1B302 /* TentReadAloudBackdrop.swift */,
 				14F9GLOW0030AC911100A1B302 /* TentSpeechGlow.swift */,
+				14F9CPR00030AC911100A1B302 /* CompactPhoneRoot.swift */,
 				14E4406030AB6D9400098D56 /* EpisodeActionsMenu.swift */,
 			);
 			path = Views;
@@ -329,6 +332,7 @@
 				14F9QRSCAN30AC911100A1B301 /* PairingQRScanner.swift in Sources */,
 				14F9TENTBD30AC911100A1B301 /* TentReadAloudBackdrop.swift in Sources */,
 				14F9GLOW0030AC911100A1B301 /* TentSpeechGlow.swift in Sources */,
+				14F9CPR00030AC911100A1B301 /* CompactPhoneRoot.swift in Sources */,
 				A10000000000000000000003 /* AppModel.swift in Sources */,
 				14A354F030AB619900B0A800 /* WordHighlighting.swift in Sources */,
 				1484CD2630AB67F8008C8A01 /* PostureLayout.swift in Sources */,

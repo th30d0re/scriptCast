@@ -1,16 +1,37 @@
 import SwiftUI
 import UIKit
 
-/// Device gating for iPhone Duo–only layout. iPad paths must stay on the non-Duo branch.
+/// Device gating. iPad keeps its own layouts; the iPhone Duo (foldable) has its posture
+/// layouts; other iPhones get the compact phone layout (`CompactPhoneRoot`).
 enum DeviceKind {
-    /// This app targets iPad and iPhone Duo only (compact iPhone is Phase F).
-    /// Phone idiom ⇒ Duo. DEBUG posture overrides still force the Duo branch in Simulator.
+    /// Model identifiers of foldable phones that use the Duo layouts.
+    private static let foldableModels: Set<String> = ["iPhone19,4"]
+
+    /// Hardware model identifier ("iPhone19,4"). In the Simulator this is the simulated model.
+    static let modelIdentifier: String = {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return simulated
+        }
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { buffer in
+            String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
+        }
+    }()
+
+    /// iPhone Duo: Duo posture layouts. DEBUG posture overrides still force it on any phone.
     @MainActor static var isDuo: Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
         #if DEBUG
         let posture = UserDefaults.standard.string(forKey: "debugPosture") ?? "automatic"
         if posture != "automatic", !posture.isEmpty { return true }
         #endif
-        return UIDevice.current.userInterfaceIdiom == .phone
+        return foldableModels.contains(modelIdentifier)
+    }
+
+    /// Regular (non-foldable) iPhone: compact phone layout.
+    @MainActor static var isCompactPhone: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && !isDuo
     }
 }
 
@@ -193,6 +214,7 @@ struct ConnectionStatusPillButton: View {
 /// Status control for Duo landscape/book: plain toolbar Button matching neighbours.
 /// Same `ToolbarItemGroup` + `.primaryAction` as list / QR / reload / hammer / gear.
 struct ConnectionStatusDotButton: View {
+    @EnvironmentObject private var model: AppModel
     var state: RemoteClient.ConnectionState
     var endpoint: String
     @State private var showsPopover = false
@@ -205,13 +227,22 @@ struct ConnectionStatusDotButton: View {
                 .foregroundStyle(ConnectionStatusStyle.dotColor(for: state))
         }
         .accessibilityLabel(ConnectionStatusStyle.shortLabel(for: state))
-        .accessibilityHint("Shows Mac connection details")
+        .accessibilityHint("Shows the Mac name and device pairing")
         .popover(isPresented: $showsPopover) {
-            Text(ConnectionStatusStyle.popoverText(
-                state: state,
-                macName: ConnectionStatusStyle.macName(from: endpoint)
-            ))
-            .font(.scriptCast(.callout, weight: .semibold))
+            VStack(alignment: .leading, spacing: Design.Spacing.medium) {
+                Text(ConnectionStatusStyle.popoverText(
+                    state: state,
+                    macName: ConnectionStatusStyle.macName(from: endpoint)
+                ))
+                .font(.scriptCast(.callout, weight: .semibold))
+                Button {
+                    showsPopover = false
+                    model.showsPairing = true
+                } label: {
+                    Label("QR Code", systemImage: "qrcode")
+                }
+                .buttonStyle(.bordered)
+            }
             .padding(Design.Spacing.regular)
             .presentationCompactAdaptation(.popover)
         }

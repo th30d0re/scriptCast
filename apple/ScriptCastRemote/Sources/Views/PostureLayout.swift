@@ -262,8 +262,15 @@ struct PostureContext: Equatable {
             guard gravity != nil else { return .folded }
             return closedIsLandscape ? .tent : .folded
         case .partial:
-            // Cover with no division (or not open): tent. Window landscape reinforces.
-            guard let division else { return .tent }
+            // No division: tent only on the cover screen held landscape. While the
+            // device is folding, the inner screen can briefly report partial with no
+            // division; that must not show the tent viewer there.
+            guard let division else {
+                // Unknown size (first layout pass): keep the old cover-tent answer.
+                guard windowSize.height > 0 else { return .tent }
+                let coverSized = min(windowSize.width, windowSize.height) < 500
+                return windowLandscape && coverSized ? .tent : .flat
+            }
             // Division present ⇒ inner display: never tent, whatever gravity.
             if division.height > division.width { return .book }
             return .laptop
@@ -327,14 +334,18 @@ struct PosturePanes<First: View, Second: View>: View {
     var firstLeadingInset: CGFloat = 0
     /// Extra trailing inset for the second pane (landscape ~8 pt from system bar).
     var secondTrailingInset: CGFloat = 0
+    /// When false the first pane may draw past its trailing edge (book: the selected
+    /// turn row bridges the hinge into the detail pane).
+    var clipsFirst = true
     @ViewBuilder var first: () -> First
     @ViewBuilder var second: () -> Second
 
     var body: some View {
         let panes = context.panes
         ZStack(alignment: .topLeading) {
-            pane(panes.first, leadingInset: firstLeadingInset, trailingInset: 0, content: first)
-            pane(panes.second, leadingInset: 0, trailingInset: secondTrailingInset, content: second)
+            pane(panes.second, leadingInset: 0, trailingInset: secondTrailingInset, clips: true, content: second)
+            // Drawn over the second pane so a bridging row lands on top of it.
+            pane(panes.first, leadingInset: firstLeadingInset, trailingInset: 0, clips: clipsFirst, content: first)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Design.canvas)
@@ -344,6 +355,7 @@ struct PosturePanes<First: View, Second: View>: View {
         _ rect: CGRect,
         leadingInset: CGFloat,
         trailingInset: CGFloat,
+        clips: Bool,
         @ViewBuilder content: () -> V
     ) -> some View {
         let adjusted = CGRect(
@@ -354,7 +366,7 @@ struct PosturePanes<First: View, Second: View>: View {
         )
         return content()
             .frame(width: adjusted.width, height: adjusted.height)
-            .clipped()
+            .modifier(OptionalClip(enabled: clips))
             .position(x: adjusted.midX, y: adjusted.midY)
     }
 }
@@ -406,3 +418,11 @@ private struct PostureSensorHUD: View {
     }
 }
 #endif
+
+private struct OptionalClip: ViewModifier {
+    var enabled: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled { content.clipped() } else { content }
+    }
+}
