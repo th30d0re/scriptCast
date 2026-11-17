@@ -444,7 +444,7 @@ struct ContentView: View {
                 )
                 DuoPlaybackToolbar()
             }
-            .navigationTitle(DeviceKind.isDuo ? "" : "scriptCast Remote")
+            .navigationTitle(DeviceKind.isDuo ? "" : "scriptCast")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -551,7 +551,7 @@ private struct AppHeaderBar: View {
     var body: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: Design.Spacing.small) {
-                Text("scriptCast Remote")
+                Text("scriptCast")
                     .font(.scriptCast(.headline, weight: .bold))
                 Text(model.tailnetLogin.map { "\($0) · Signed in with Tailscale" } ?? "Signed in with Tailscale")
                     .font(.scriptCast(.caption2))

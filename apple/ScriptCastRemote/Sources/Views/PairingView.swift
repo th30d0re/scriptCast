@@ -123,7 +123,7 @@ struct PairingPanel: View {
                     .multilineTextAlignment(.center)
 
                 if !embedsInForm {
-                    Text("Open scriptCast Remote, tap Pair, and choose Scan QR. The system Camera app can open the link too.")
+                    Text("Open scriptCast, tap Pair, and choose Scan QR. The system Camera app can open the link too.")
                         .font(.scriptCast(.footnote))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -155,7 +155,7 @@ struct PairingPanel: View {
                     .tint(hasCopied ? .green : .accentColor)
 
                     if !embedsInForm {
-                        ShareLink(item: PairingPayload.qrPayload(for: address), subject: Text("scriptCast Remote URL")) {
+                        ShareLink(item: PairingPayload.qrPayload(for: address), subject: Text("scriptCast URL")) {
                             Label("Share…", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
                         }
@@ -178,7 +178,7 @@ struct PairingPanel: View {
                         .font(.scriptCast(.caption, weight: .semibold))
                         .foregroundStyle(.secondary)
 
-                    PairStep(number: "1", text: "Open scriptCast Remote on your iPad or iPhone Duo.")
+                    PairStep(number: "1", text: "Open scriptCast on your iPad or iPhone Duo.")
                     PairStep(number: "2", text: "Tap the QR button or open Settings > Device Pairing.")
                     PairStep(number: "3", text: "Select \"Scan QR\" and point the camera at this screen.")
                 }

@@ -28,7 +28,7 @@ actor RemoteClient {
         var errorDescription: String? {
             switch self {
             case .invalidEndpoint: "Mac unreachable"
-            case .notConnected: "Not connected to scriptCast Remote."
+            case .notConnected: "Not connected to scriptCast."
             case .unexpectedReply(let type): "Unexpected server reply: \(type)."
             case .incompatible(let min, let max): "Server supports protocol \(min)…\(max), not protocol 1."
             case .server(let code, let message): code == "connection" ? message : "\(message) (\(code))"
