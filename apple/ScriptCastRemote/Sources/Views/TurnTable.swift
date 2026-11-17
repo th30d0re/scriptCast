@@ -461,6 +461,7 @@ struct SelectedTurn: View {
     @EnvironmentObject private var player: TurnPlayer
     @State private var showsEditor = false
     @State private var detailMarkerY: CGFloat?
+    @State private var detailTextFrame: CGRect?
 
     var body: some View {
         Group {
@@ -524,9 +525,10 @@ struct SelectedTurn: View {
                                             fixedSize: readingPointSize(paneWidth: geometry.size.width)
                                         ),
                                         lineSpacing: 6,
-                                        audioStale: model.isAudioStale(for: turn)
+                                        audioStale: model.isAudioStale(for: turn),
+                                        textFrame: $detailTextFrame,
+                                        markerY: $detailMarkerY
                                     )
-                                    .playheadMarker(progress: player.progress, markerY: $detailMarkerY)
                                 }
                             }
 
@@ -576,12 +578,12 @@ struct SelectedTurn: View {
                     .contentMargins(.bottom, scrollBottomClearance, for: .scrollContent)
                     .followsPlayhead(
                         markerY: $detailMarkerY,
+                        textFrame: $detailTextFrame,
+                        bubbleClearance: scrollBottomClearance,
                         isActive: player.isPlaying,
-                        // Duo folded: scroll only when the read line would slip under the
-                        // waveform bubble; a short turn stays put.
                         // Scroll only when the read line would slip under the waveform
-                        // bubble; a turn that fits stays put (every layout).
-                        keepVisibleBottom: scrollBottomClearance + 48,
+                        // bubble; a turn that fits stays put.
+                        keepVisibleBottom: scrollBottomClearance + 24,
                         resetKey: turn.id
                     )
                 }
@@ -599,6 +601,8 @@ struct SelectedTurn: View {
                 .navigationTitle("")
                 .navigationBarBackButtonHidden(horizontalSizeClass == .compact)
                 .task(id: turn.id) {
+                    detailTextFrame = nil
+                    detailMarkerY = nil
                     await model.loadTurnTextIfNeeded(for: turn)
                 }
                 .task(id: nextTurn?.id) {

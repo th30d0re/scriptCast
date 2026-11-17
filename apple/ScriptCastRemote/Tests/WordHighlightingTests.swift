@@ -41,4 +41,45 @@ final class WordHighlightingTests: XCTestCase {
         XCTAssertEqual(wordIndex(progress: .nan, words: ["a", "b"]), 0)
         XCTAssertEqual(wordIndex(progress: .infinity, words: ["a", "b"]), 1)
     }
+
+    func testFollowsPlayheadTextFitsOnScreen() {
+        // Viewport 360 (Duo landscape detail height), clearance 90 (waveform bubble)
+        // Usable vertical space: 360 - 90 = 270 pt.
+        // Turn text starts at y=100 (below header/speaker chips), height=120.
+        // restingTop = 100, restingBottom = 220 <= 270 -> Fits completely!
+        let fittingFrame = CGRect(x: 20, y: 100, width: 400, height: 120)
+        XCTAssertTrue(FollowsPlayhead.textFitsOnScreen(
+            textFrame: fittingFrame,
+            contentOffset: 0,
+            viewportHeight: 360,
+            clearance: 90
+        ))
+
+        // Turn text extends into the clearance area (height=180 -> restingBottom = 280 > 271)
+        // Collides with or covered by waveform bubble -> Does NOT fit.
+        let bubbleCollidingFrame = CGRect(x: 20, y: 100, width: 400, height: 180)
+        XCTAssertFalse(FollowsPlayhead.textFitsOnScreen(
+            textFrame: bubbleCollidingFrame,
+            contentOffset: 0,
+            viewportHeight: 360,
+            clearance: 90
+        ))
+
+        // Long turn text overflowing entire viewport (height=450) -> Does NOT fit.
+        let overflowingFrame = CGRect(x: 20, y: 100, width: 400, height: 450)
+        XCTAssertFalse(FollowsPlayhead.textFitsOnScreen(
+            textFrame: overflowingFrame,
+            contentOffset: 0,
+            viewportHeight: 360,
+            clearance: 90
+        ))
+
+        // Empty / unmeasured frame -> returns false
+        XCTAssertFalse(FollowsPlayhead.textFitsOnScreen(
+            textFrame: .zero,
+            contentOffset: 0,
+            viewportHeight: 360,
+            clearance: 90
+        ))
+    }
 }

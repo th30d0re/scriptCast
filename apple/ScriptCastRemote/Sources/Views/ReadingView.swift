@@ -11,6 +11,10 @@ struct ReadingView: View {
     var audioStale = false
     /// Duplex-style tent transcript: past words dimmed, current word accent, upcoming bright.
     var dimPastWords = false
+    /// Reports the frame of the reading text in the enclosing scroll view.
+    var textFrame: Binding<CGRect?>? = nil
+    /// Reports the playhead position in the enclosing scroll view.
+    var markerY: Binding<CGFloat?>? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Spacing.extraLarge) {
@@ -22,6 +26,25 @@ struct ReadingView: View {
                 // Keep the label stable as the visual highlight advances at 10 Hz.
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(turnDisplayText(text))
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .scrollView) }) { value in
+                    textFrame?.wrappedValue = value
+                }
+                .overlay {
+                    if let markerY {
+                        GeometryReader { box in
+                            VStack(spacing: 0) {
+                                Color.clear.frame(height: box.size.height * min(max(progress, 0), 1))
+                                Color.clear.frame(height: 1)
+                                    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).midY }) { value in
+                                        markerY.wrappedValue = value
+                                    }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
 
             if let nextSpeaker {
                 VStack(alignment: .leading, spacing: Design.Spacing.small) {
@@ -93,6 +116,8 @@ struct ReadingView: View {
 /// `.followsPlayhead(markerY:)` on the enclosing `ScrollView`.
 struct FollowsPlayhead: ViewModifier {
     @Binding var markerY: CGFloat?
+    var textFrame: Binding<CGRect?>? = nil
+    var bubbleClearance: CGFloat? = nil
     var readingLine: Double = 0.42
     var timeConstant: Double = 0.6
     var maxSpeed: CGFloat = 900
@@ -107,7 +132,7 @@ struct FollowsPlayhead: ViewModifier {
     /// Changing this (the turn id) returns the page to the top and holds it there briefly,
     /// so a new turn always starts at its beginning.
     var resetKey: AnyHashable? = nil
-    @State private var holdUntil = Date.distantPast
+    @State private var holdUntil = Date.now.addingTimeInterval(0.5)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = ScrollPosition(edge: .top)
@@ -120,6 +145,20 @@ struct FollowsPlayhead: ViewModifier {
     /// Live copy of `isActive`: the follow loop's task captures this modifier once, so a
     /// plain property would stay frozen at its first value.
     @State private var activeNow = true
+
+    /// Returns true when the text fits completely within the visible screen area and does
+    /// not collide with or slip under the floating waveform bubble/player.
+    nonisolated static func textFitsOnScreen(
+        textFrame: CGRect,
+        contentOffset: CGFloat,
+        viewportHeight: CGFloat,
+        clearance: CGFloat
+    ) -> Bool {
+        guard textFrame.width > 0, textFrame.height > 0, viewportHeight > 0 else { return false }
+        let restingTop = textFrame.minY + contentOffset
+        let restingBottom = textFrame.maxY + contentOffset
+        return restingTop >= -1 && restingBottom <= (viewportHeight - clearance + 1)
+    }
 
     func body(content: Content) -> some View {
         content
@@ -163,6 +202,19 @@ struct FollowsPlayhead: ViewModifier {
         if !activeNow && hasPlaced { return }
         if Date.now.timeIntervalSince(lastUserScroll) < resumeDelay { return }
         if Date.now < holdUntil { return }
+
+        let clearance = bubbleClearance ?? keepVisibleBottom ?? 0
+        if let frame = textFrame?.wrappedValue,
+           Self.textFitsOnScreen(
+               textFrame: frame,
+               contentOffset: contentOffset,
+               viewportHeight: viewportHeight,
+               clearance: clearance
+           ) {
+            hasPlaced = true
+            return
+        }
+
         let error: CGFloat
         if let keepVisibleBottom {
             let lowest = viewportHeight - keepVisibleBottom
@@ -204,28 +256,35 @@ struct FollowsPlayhead: ViewModifier {
 struct PlayheadMarker: ViewModifier {
     var progress: Double
     @Binding var markerY: CGFloat?
+    var textFrame: Binding<CGRect?>? = nil
 
     func body(content: Content) -> some View {
-        content.overlay {
-            GeometryReader { box in
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: box.size.height * min(max(progress, 0), 1))
-                    Color.clear.frame(height: 1)
-                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).midY }) { value in
-                            markerY = value
-                        }
-                    Spacer(minLength: 0)
-                }
+        content
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .scrollView) }) { value in
+                textFrame?.wrappedValue = value
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
+            .overlay {
+                GeometryReader { box in
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: box.size.height * min(max(progress, 0), 1))
+                        Color.clear.frame(height: 1)
+                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).midY }) { value in
+                                markerY = value
+                            }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
     }
 }
 
 extension View {
     func followsPlayhead(
         markerY: Binding<CGFloat?>,
+        textFrame: Binding<CGRect?>? = nil,
+        bubbleClearance: CGFloat? = nil,
         readingLine: Double = 0.42,
         isActive: Bool = true,
         resumeDelay: Double = 0,
@@ -234,6 +293,8 @@ extension View {
     ) -> some View {
         modifier(FollowsPlayhead(
             markerY: markerY,
+            textFrame: textFrame,
+            bubbleClearance: bubbleClearance,
             readingLine: readingLine,
             isActive: isActive,
             resumeDelay: resumeDelay,
@@ -242,7 +303,11 @@ extension View {
         ))
     }
 
-    func playheadMarker(progress: Double, markerY: Binding<CGFloat?>) -> some View {
-        modifier(PlayheadMarker(progress: progress, markerY: markerY))
+    func playheadMarker(
+        progress: Double,
+        markerY: Binding<CGFloat?>,
+        textFrame: Binding<CGRect?>? = nil
+    ) -> some View {
+        modifier(PlayheadMarker(progress: progress, markerY: markerY, textFrame: textFrame))
     }
 }
