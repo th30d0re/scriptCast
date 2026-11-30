@@ -12,6 +12,12 @@ pub struct Config {
     pub project_roots: Vec<String>,
     #[serde(default = "default_ring_events")]
     pub ring_events: u64,
+    /// Also listen on the local network, guarded by a key instead of Tailscale.
+    #[serde(default)]
+    pub lan: bool,
+    /// Local-network port. Defaults to `port + 1`.
+    #[serde(default)]
+    pub lan_port: Option<u16>,
 }
 
 impl Config {
@@ -56,6 +62,42 @@ pub fn expand_tilde(value: &str) -> PathBuf {
         }
     }
     PathBuf::from(value)
+}
+
+impl Config {
+    pub fn lan_port(&self) -> u16 {
+        self.lan_port.unwrap_or(self.port.saturating_add(1))
+    }
+}
+
+/// The key a local-network client must send. The Mac app reads it to build
+/// the pairing QR, so it lives beside the config.
+pub fn lan_key_path() -> PathBuf {
+    expand_tilde("~/Library/Application Support/scriptCast/remote-lan-key")
+}
+
+/// Read the local-network key, creating a random one (mode 0600) if missing.
+pub fn load_or_create_lan_key(path: &Path) -> Result<String, String> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let key = text.trim().to_string();
+        if key.len() >= 32 {
+            return Ok(key);
+        }
+    }
+    let mut bytes = [0u8; 24];
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map_err(|error| format!("random key: {error}"))?;
+    let key: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    std::fs::write(path, &key).map_err(|error| format!("{}: {error}", path.display()))?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|error| error.to_string())?;
+    Ok(key)
 }
 
 pub fn default_path() -> PathBuf {

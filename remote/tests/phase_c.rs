@@ -24,6 +24,8 @@ async fn phase_c_job_control_contract() {
         owner_login: OWNER.into(),
         project_roots: vec![temp.to_string_lossy().into_owned()],
         ring_events: 5000,
+        lan: false,
+        lan_port: None,
     };
     let state = AppState::new_with_program_override(config, "turn-index", fixture_program).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

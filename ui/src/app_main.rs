@@ -325,6 +325,9 @@ pub struct Browser {
     selected_media: Option<(String, SelectedMedia)>,
     /// Settings window (⌘, / gear).
     settings_open: bool,
+    /// QR the iPad or iPhone Duo scans to learn this Mac's remote address.
+    pair_open: bool,
+    pair_endpoint: Option<Result<String, String>>,
     /// Reviewer decision form for the Verification inspector (Phase H5).
     review: Option<crate::review::DecisionForm>,
     /// In-flight `scriptcast-review add` result.
@@ -446,6 +449,8 @@ impl Browser {
             muted,
             device_list: AudioOut::outputs(),
             settings_open: cli.settings || cli.project_data.as_deref() == Some("toml"),
+            pair_open: false,
+            pair_endpoint: None,
             pending_review: cli.review.is_some(),
             ..Self::default()
         };
@@ -533,6 +538,8 @@ impl Browser {
             muted: true,
             harness: true,
             settings_open: cli.settings || cli.project_data.as_deref() == Some("toml"),
+            pair_open: false,
+            pair_endpoint: None,
             pending_review: cli.review.is_some(),
             jobs: jobs::Jobs {
                 mode: cli.inspector,
@@ -1465,7 +1472,9 @@ impl Browser {
             self.focus_search = true;
         }
         if escape {
-            if self.settings_open {
+            if self.pair_open {
+                self.pair_open = false;
+            } else if self.settings_open {
                 self.settings_open = false;
             } else if self.discrepancy_open {
                 self.close_discrepancy_review();
@@ -1569,6 +1578,10 @@ impl Browser {
                 self.show_new_episode(None);
                 ui.close();
             }
+            if ui.button("Pair iPad…").clicked() {
+                self.open_pair();
+                ui.close();
+            }
         });
 
         // This row is laid out right-to-left: Settings, Logic, Live, Reload, Open.
@@ -1577,6 +1590,13 @@ impl Browser {
         if settings.clicked() || self.jobs.configure {
             self.settings_open = true;
             self.jobs.configure = false;
+        }
+        if actions
+            .button("Pair")
+            .on_hover_text("QR code for the iPad or iPhone Duo")
+            .clicked()
+        {
+            self.open_pair();
         }
         // Show a placeholder while discovery runs, but never store it: the script
         // loader waits for a real result in `export_command`.
@@ -2533,18 +2553,21 @@ impl Browser {
         if self.project.data_open {
             self.project_data_screen(ui);
             self.settings_window(&ctx);
+            self.pair_window(&ctx);
             self.phase_j_sheets(&ctx);
             return;
         }
         if self.mix.open {
             self.mix_screen(ui);
             self.settings_window(&ctx);
+            self.pair_window(&ctx);
             self.phase_j_sheets(&ctx);
             return;
         }
         if self.project.picker || self.episode.is_none() {
             self.project_picker(ui);
             self.settings_window(&ctx);
+            self.pair_window(&ctx);
             self.phase_j_sheets(&ctx);
             return;
         }
@@ -3041,6 +3064,7 @@ impl Browser {
         self.confirmation_dialog(&ctx);
         self.replace_dialog(&ctx);
         self.settings_window(&ctx);
+        self.pair_window(&ctx);
         self.phase_j_sheets(&ctx);
         self.draft_guard(&ctx);
     }

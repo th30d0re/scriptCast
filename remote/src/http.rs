@@ -15,16 +15,30 @@ use tower_http::services::ServeFile;
 use crate::{AppState, identity, session};
 
 pub fn app(state: AppState) -> Router {
-    Router::new()
-        .route("/v1/health", get(health))
-        .route("/v1/ws", get(ws))
-        .route("/v1/episodes/{episode_id}/turns/{index}/audio", get(audio))
-        .route("/v1/episodes/{episode_id}/stills/{name}", get(still))
+    routes()
         .layer(middleware::from_fn_with_state(
             state.clone(),
             identity::authorize,
         ))
         .with_state(state)
+}
+
+/// The same routes for the local-network listener, gated by the shared key.
+pub fn lan_app(state: AppState) -> Router {
+    routes()
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            identity::authorize_key,
+        ))
+        .with_state(state)
+}
+
+fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/health", get(health))
+        .route("/v1/ws", get(ws))
+        .route("/v1/episodes/{episode_id}/turns/{index}/audio", get(audio))
+        .route("/v1/episodes/{episode_id}/stills/{name}", get(still))
 }
 
 async fn health(Extension(login): Extension<String>) -> Json<serde_json::Value> {
@@ -121,4 +135,8 @@ async fn serve_bounded_file(
 
 pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
     axum::serve(listener, app(state)).await
+}
+
+pub async fn serve_lan(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
+    axum::serve(listener, lan_app(state)).await
 }

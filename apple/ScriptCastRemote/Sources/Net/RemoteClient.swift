@@ -109,6 +109,9 @@ actor RemoteClient {
 
         let webSocket = NWProtocolWebSocket.Options()
         webSocket.autoReplyPing = true
+        if let key = Self.lanKey(in: url) {
+            webSocket.setAdditionalHeaders([(name: "X-ScriptCast-Key", value: key)])
+        }
         let parameters = url.scheme?.lowercased() == "wss"
             ? NWParameters(tls: NWProtocolTLS.Options())
             : NWParameters(tls: nil)
@@ -270,14 +273,39 @@ actor RemoteClient {
 
     func audioURL(episodeID: String, turnIndex: Int) -> URL? {
         guard let endpoint, let audioToken else { return nil }
+        return Self.httpURL(
+            from: endpoint,
+            path: "/v1/episodes/\(episodeID)/turns/\(turnIndex)/audio",
+            query: [URLQueryItem(name: "t", value: audioToken)]
+        )
+    }
+
+    /// The local-network key (`k`) carried in a `ws://…/v1/ws?k=` endpoint.
+    /// Tailscale endpoints have none.
+    nonisolated static func lanKey(in endpoint: URL) -> String? {
+        URLComponents(url: endpoint, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "k" })?.value
+    }
+
+    /// An HTTP route on the same server as the WebSocket endpoint:
+    /// `wss` maps to `https`, `ws` to `http`, the port is kept, and a
+    /// local-network key rides along as `k`.
+    nonisolated static func httpURL(from endpoint: URL, path: String, query: [URLQueryItem] = []) -> URL? {
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
-        components?.scheme = "https"
+        switch endpoint.scheme?.lowercased() {
+        case "wss": components?.scheme = "https"
+        case "ws": components?.scheme = "http"
+        default: return nil
+        }
         let suffix = "/v1/ws"
-        let basePath = components?.path.hasSuffix(suffix) == true
-            ? String((components?.path ?? "").dropLast(suffix.count))
-            : ""
-        components?.path = "\(basePath)/v1/episodes/\(episodeID)/turns/\(turnIndex)/audio"
-        components?.queryItems = [URLQueryItem(name: "t", value: audioToken)]
+        let current = components?.path ?? ""
+        let base = current.hasSuffix(suffix) ? String(current.dropLast(suffix.count)) : ""
+        components?.path = base + path
+        var items = query
+        if let key = lanKey(in: endpoint) {
+            items.append(URLQueryItem(name: "k", value: key))
+        }
+        components?.queryItems = items.isEmpty ? nil : items
         return components?.url
     }
 
@@ -568,18 +596,7 @@ actor RemoteClient {
     /// daemon answers 403 before the route when the login is not the owner's.
     private func healthProbe() async -> HealthProbe {
         guard let endpoint else { return .other }
-        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
-        switch endpoint.scheme?.lowercased() {
-        case "wss": components?.scheme = "https"
-        case "ws": components?.scheme = "http"
-        default: return .other
-        }
-        let suffix = "/v1/ws"
-        let path = components?.path ?? ""
-        let base = path.hasSuffix(suffix) ? String(path.dropLast(suffix.count)) : path
-        components?.path = base + "/v1/health"
-        components?.query = nil
-        guard let url = components?.url else { return .other }
+        guard let url = Self.httpURL(from: endpoint, path: "/v1/health") else { return .other }
         var request = URLRequest(url: url)
         request.timeoutInterval = 4
         do {

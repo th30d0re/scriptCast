@@ -14,6 +14,7 @@ pub mod find;
 pub mod mix;
 pub mod new_episode;
 pub mod not_heard;
+pub mod pair;
 pub mod phase_m;
 pub mod pipeline;
 pub mod progress;

@@ -33,8 +33,15 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>scriptCast uses the camera to scan the pairing QR code, and in tent mode to light the inner screen. Nothing is recorded.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>scriptCast Remote connects to scriptCast on your Mac over the local network.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>OpenDyslexic3-Regular.ttf</string>

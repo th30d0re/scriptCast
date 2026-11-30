@@ -33,6 +33,9 @@ async fn run() -> Result<(), String> {
             let report = state.registry.report();
             println!("bind=127.0.0.1:{}", config.port);
             println!("identity=tailscale-user-login");
+            if config.lan {
+                println!("lan=0.0.0.0:{} (key)", config.lan_port());
+            }
             for root in config.expanded_roots() {
                 println!("root={}", root.display());
             }
@@ -45,7 +48,26 @@ async fn run() -> Result<(), String> {
             if address.ip() != IpAddr::V4(Ipv4Addr::LOCALHOST) {
                 return Err("serve only permits 127.0.0.1".into());
             }
-            let state = AppState::new(config)?;
+            let lan_port = config.lan_port();
+            let lan = config.lan;
+            let mut state = AppState::new(config)?;
+            if lan {
+                let key = scriptcast_remote::config::load_or_create_lan_key(
+                    &scriptcast_remote::config::lan_key_path(),
+                )?;
+                state.lan_key = Some(key.into());
+                let lan_address = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), lan_port);
+                let lan_listener = tokio::net::TcpListener::bind(lan_address)
+                    .await
+                    .map_err(|error| format!("bind {lan_address}: {error}"))?;
+                eprintln!("local network listening on {lan_address} (key required)");
+                let lan_state = state.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = http::serve_lan(lan_listener, lan_state).await {
+                        eprintln!("local network listener stopped: {error}");
+                    }
+                });
+            }
             let listener = tokio::net::TcpListener::bind(address)
                 .await
                 .map_err(|error| format!("bind {address}: {error}"))?;

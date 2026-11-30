@@ -100,12 +100,8 @@ final class AppModel: ObservableObject {
     }
 
     private func loadTailnetLogin(endpoint: String, attempt: UUID) async {
-        guard let host = URLComponents(string: endpoint)?.host else { return }
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = host
-        components.path = "/v1/health"
-        guard let url = components.url else { return }
+        guard let endpointURL = URL(string: endpoint),
+              let url = RemoteClient.httpURL(from: endpointURL, path: "/v1/health") else { return }
         struct Health: Decodable {
             let ok: Bool
             let login: String?

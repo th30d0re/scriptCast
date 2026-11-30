@@ -144,6 +144,8 @@ async fn start_server(
         owner_login: OWNER.into(),
         project_roots: vec![project.to_string_lossy().into_owned()],
         ring_events,
+        lan: false,
+        lan_port: None,
     };
     let state = AppState::new_with_program_override(config, "turn-index", program).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

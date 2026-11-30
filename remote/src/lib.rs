@@ -21,6 +21,8 @@ pub struct AppState {
     pub tokens: session::TokenStore,
     pub sessions: session::SessionStore,
     pub control: control::Control,
+    /// Set when the local-network listener is on.
+    pub lan_key: Option<Arc<str>>,
 }
 
 impl AppState {
@@ -33,6 +35,7 @@ impl AppState {
             tokens: session::TokenStore::default(),
             sessions: session::SessionStore::default(),
             control,
+            lan_key: None,
         })
     }
 
@@ -57,6 +60,7 @@ impl AppState {
             tokens: session::TokenStore::default(),
             sessions: session::SessionStore::default(),
             control,
+            lan_key: None,
         })
     }
 }

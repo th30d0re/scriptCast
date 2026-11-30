@@ -57,6 +57,44 @@ pub async fn authorize(
     next.run(request).await
 }
 
+pub const KEY_HEADER: &str = "X-ScriptCast-Key";
+
+/// Local-network gate. The Tailscale header is ignored here: anyone on the
+/// LAN could forge it. Only the shared key, as a header or `k` query item,
+/// lets a request through, and it is then treated as the owner.
+pub async fn authorize_key(
+    State(state): State<AppState>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    let Some(expected) = state.lan_key.as_deref() else {
+        return axum::http::StatusCode::FORBIDDEN.into_response();
+    };
+    let from_header = request
+        .headers()
+        .get(KEY_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let from_query = request.uri().query().and_then(|query| {
+        query.split('&').find_map(|pair| pair.strip_prefix("k=").map(str::to_string))
+    });
+    let matches = [from_header, from_query]
+        .into_iter()
+        .flatten()
+        .any(|key| constant_time_eq(key.as_bytes(), expected.as_bytes()));
+    if !matches {
+        return axum::http::StatusCode::FORBIDDEN.into_response();
+    }
+    request
+        .extensions_mut()
+        .insert(state.config.owner_login.clone());
+    next.run(request).await
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::decode_login;
