@@ -29,6 +29,9 @@ historical re-CORD") transcribes as the right word and scores 1.000, so every
 heteronym is also cut out of the audio and judged by a phoneme recognizer
 against the reading its context calls for (`scriptcast-stress`). A turn
 fails when one comes back "wrong" or "garbled". Skip it with `--no-stress`.
+
+Within-word stutters need the same phoneme recognizer because Whisper often
+repairs them in its transcript. Skip that check with `--no-stutter`.
 """
 from __future__ import annotations
 
@@ -48,6 +51,7 @@ from scriptcast.progress import Progress
 from scriptcast.archive import clip_id_in
 from scriptcast.pronunciation import find_heteronyms
 from scriptcast.tools.stress_check import check_segment
+from scriptcast.tools.stutter_check import check_files as check_stutters
 
 _STRESS_FAILS = {"wrong", "garbled"}
 
@@ -245,6 +249,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--json-out", type=Path, default=None)
     ap.add_argument("--no-stress", action="store_true",
                     help="Skip the heteronym stress check.")
+    ap.add_argument("--no-stutter", action="store_true",
+                    help="Skip the within-word stutter check.")
     ap.add_argument(
         "--no-feedback",
         action="store_true",
@@ -334,6 +340,7 @@ def _run(args, progress: Progress) -> int:
         )
         heard_parts: list[str] = []
         stress: list[dict] = []
+        stutters: list[dict] = []
         segments = sorted(turn["segments"], key=lambda seg: seg["chunk_index"])
         for position, seg in enumerate(segments):
             wav = args.episode_dir / seg["segment_wav"]
@@ -353,6 +360,12 @@ def _run(args, progress: Progress) -> int:
                 transcribe_kwargs["initial_prompt"] = hints
             result = mlx_whisper.transcribe(str(wav), **transcribe_kwargs)
             heard_parts.append(result["text"].strip())
+            if not args.no_stutter and chunk_text and not clip_id_in(source.clean_text):
+                offset = (seg.get("start_ms", 0) - segments[0].get("start_ms", 0)) / 1000
+                stutters.extend(
+                    {**hit, "at_s": round(hit["at_s"] + offset, 2)}
+                    for hit in check_stutters([wav], chunk_text)
+                )
             if readings:
                 words = [w for part in result["segments"] for w in part.get("words", [])]
                 stress.extend(check_segment(wav, chunk_text, words, readings))
@@ -375,11 +388,13 @@ def _run(args, progress: Progress) -> int:
             "score": round(ratio, 3),
             "worst_run": worst_run,
             "stress": stress,
+            "stutters": stutters,
             "failed": bool(
                 ratio < args.threshold
                 or worst_run > args.max_run
                 or repeated
                 or stress_flags
+                or stutters
             ),
             "expected": expected,
             "heard": heard,
@@ -429,14 +444,18 @@ def _run(args, progress: Progress) -> int:
             if e.get("verdict") in _STRESS_FAILS:
                 print(f"      stress: {e['word']!r} {e['verdict'].upper()} at {e.get('at_s')}s, "
                       f"wanted {e['expected']} ({e['reading']}), heard [{e.get('heard')}]")
+        for stutter in r["stutters"]:
+            print(f"      stutter: {stutter['word']!r} at {stutter['at_s']}s, "
+                  f"heard [{stutter['heard']}]")
 
     if args.json_out:
         args.json_out.write_text(json.dumps(results, indent=1))
 
     if flagged:
         print(f"\n{len(flagged)} turn(s) flagged (score < {args.threshold}, a mangled "
-              f"run longer than {args.max_run} words, a repetition, or a heteronym "
-              f"spoken wrong). Re-check with a larger model before regenerating:")
+              f"run longer than {args.max_run} words, a repetition, a heteronym "
+              f"spoken wrong, or a within-word stutter). Re-check with a larger "
+              f"model before regenerating:")
         print(f"  --model small --turns {','.join(str(r['turn']) for r in flagged)}")
         progress.done(ok=False)
         return 1

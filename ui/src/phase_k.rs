@@ -58,6 +58,7 @@ pub enum MenuAction {
     Apply(EditOp, usize),
     Delete(usize),
     Stress(usize),
+    Stutter(usize),
     Regenerate(usize),
 }
 type Saved = Result<(Checkpoint, ScriptTurns, tags::Report), String>;
@@ -260,6 +261,14 @@ pub fn menu(ui: &mut Ui, editing: &mut editing::Editing, index: usize, enabled: 
     );
     if menu_row(ui, &stress_label, "", blocked.is_none(), false) {
         editing.k.action = Some(MenuAction::Stress(index));
+        ui.close();
+    }
+    let stutter_label = blocked.map_or_else(
+        || "Check stutter".to_owned(),
+        |reason| format!("Check stutter · {reason}"),
+    );
+    if menu_row(ui, &stutter_label, "", blocked.is_none(), false) {
+        editing.k.action = Some(MenuAction::Stutter(index));
         ui.close();
     }
     let regenerate_label = blocked.map_or_else(
@@ -599,6 +608,7 @@ impl Browser {
                 MenuAction::Insert(position) => self.begin_insert(position),
                 MenuAction::Apply(op, selected) => self.start_structure(op, selected, ctx),
                 MenuAction::Stress(index) => self.start_stress_check(index),
+                MenuAction::Stutter(index) => self.start_stutter_check(index),
                 MenuAction::Regenerate(index) => {
                     let mut rows = self
                         .editing

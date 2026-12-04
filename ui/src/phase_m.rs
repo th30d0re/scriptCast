@@ -118,6 +118,18 @@ pub struct StressJson {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Stutter {
+    pub word: String,
+    pub at_s: f64,
+    pub heard: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct StutterJson {
+    pub stutters: Vec<Stutter>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ClipRegistered {
     pub id: String,
     pub registry: String,
@@ -419,6 +431,15 @@ pub fn stress_invocation(wav: &str, text: &str) -> Invocation {
             text.to_owned(),
             "--json".into(),
         ],
+    }
+}
+
+pub fn stutter_invocation(wavs: &[String], text: &str) -> Invocation {
+    let mut args = wavs.to_vec();
+    args.extend(["--text".into(), text.to_owned(), "--json".into()]);
+    Invocation {
+        command: "scriptcast-stutter",
+        args,
     }
 }
 

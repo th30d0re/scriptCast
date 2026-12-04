@@ -181,6 +181,17 @@ fn tool_argv_matches_the_phase_m_contract() {
             "--json"
         ]
     );
+    assert_eq!(
+        stutter_invocation(&["/tmp/a.wav".into(), "/tmp/b.wav".into()], "the officers").argv(),
+        vec![
+            "scriptcast-stutter",
+            "/tmp/a.wav",
+            "/tmp/b.wav",
+            "--text",
+            "the officers",
+            "--json"
+        ]
+    );
 }
 
 #[test]
@@ -237,6 +248,17 @@ fn stress_card_parses_phoneme_heard() {
     assert!(!card.heteronyms[0].ok);
     let error = parse_tool::<StressJson>(br#"{"error":"missing wav"}"#);
     assert_eq!(error.unwrap_err(), "missing wav");
+}
+
+#[test]
+fn stutter_card_parses_word_time_and_phonemes() {
+    let card: StutterJson =
+        parse_tool(r#"{"stutters":[{"word":"officers","at_s":32.84,"heard":"ɔfɪs"}]}"#.as_bytes())
+            .unwrap();
+    assert_eq!(card.stutters.len(), 1);
+    assert_eq!(card.stutters[0].word, "officers");
+    assert_eq!(card.stutters[0].at_s, 32.84);
+    assert_eq!(card.stutters[0].heard, "ɔfɪs");
 }
 
 #[test]

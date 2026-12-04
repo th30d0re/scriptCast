@@ -253,6 +253,7 @@ flowchart TD
 | `scriptcast-turn-index` | Write TURN_INDEX.csv for a rendered episode. |
 | `scriptcast-outliers` | Flag turns whose rendered audio does not match the text it was given. `--json` prints one object of outliers. |
 | `scriptcast-stress` | Check that rendered heteronyms were spoken in the reading the script needs (judge one heteronym in one WAV). `--json` prints one object. |
+| `scriptcast-stutter` | Find repeated runs of three or more phonemes inside words. Accepts the WAVs of one text plus `--text`, or a JSON `--manifest`; `--json` prints one object. |
 | `scriptcast-clip` | Cut an archival excerpt by naming its first and last words. `--words-json` prints word timings; `--json` registers and prints the entry. |
 | `scriptcast-reference` | Turn a raw recording into a voice reference clip and its exact transcript. `--candidates-json` lists sentence runs; `--json` writes an exact span. |
 | `scriptcast-audition` | Score a candidate reference clip on how reliably it clones (render candidate references against a speaker). `--json` requires `--keep` and prints the scores. |

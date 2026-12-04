@@ -981,9 +981,16 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                         t::TEXT_PRIMARY,
                     ));
                 }
+                t::field_label(ui, "Repetition");
+                if v.repetition.is_none() && v.stutters.is_empty() {
+                    ui.label(t::text("None found", t::SECONDARY, t::TEXT_MUTED));
+                }
                 if let Some(repetition) = v.repetition {
+                    ui.label(t::text(repetition, t::BODY, t::STATUS_FAILED));
+                }
+                for stutter in v.stutters {
                     ui.label(t::text(
-                        format!("Repetition: {}", repetition),
+                        format!("{} · {:.2} s", stutter.word, stutter.at_s),
                         t::BODY,
                         t::STATUS_FAILED,
                     ));

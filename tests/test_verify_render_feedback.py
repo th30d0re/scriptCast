@@ -101,6 +101,7 @@ def test_json_out_omits_feedback_key_when_unused(tmp_path: Path, monkeypatch):
             "--json-out",
             str(out),
             "--no-stress",
+            "--no-stutter",
         ],
     )
     assert vr.main() == 0
@@ -109,6 +110,31 @@ def test_json_out_omits_feedback_key_when_unused(tmp_path: Path, monkeypatch):
     assert "feedback" not in data[0]
     assert data[0]["failed"] is False
     assert "initial_prompt" not in calls[0]
+
+    monkeypatch.setattr(
+        vr,
+        "check_stutters",
+        lambda *_args: [{"word": "world", "at_s": 0.4, "heard": "wɜɹ"}],
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "scriptcast-verify",
+            str(tmp_path),
+            "--transcript",
+            str(script),
+            "--json-out",
+            str(out),
+            "--no-stress",
+        ],
+    )
+    assert vr.main() == 1
+    stuttered = json.loads(out.read_text(encoding="utf-8"))[0]
+    assert stuttered["failed"] is True
+    assert stuttered["stutters"][0]["word"] == "world"
+    from scriptcast.tools.repair_render import _failed
+
+    assert _failed(stuttered, threshold=0.90, max_run=2)
 
 
 def test_hints_passed_to_transcribe(tmp_path: Path, monkeypatch):
@@ -176,6 +202,7 @@ def test_hints_passed_to_transcribe(tmp_path: Path, monkeypatch):
             "--json-out",
             str(out),
             "--no-stress",
+            "--no-stutter",
         ],
     )
     assert vr.main() == 0
@@ -250,6 +277,7 @@ def test_no_feedback_flag_skips_hints_and_accepted(tmp_path: Path, monkeypatch):
             "--json-out",
             str(out),
             "--no-stress",
+            "--no-stutter",
             "--no-feedback",
         ],
     )

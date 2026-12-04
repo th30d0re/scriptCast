@@ -19,6 +19,7 @@ enum ToolKind {
     Calibrate,
     Outliers,
     Stress,
+    Stutter,
 }
 
 impl ToolKind {
@@ -32,6 +33,7 @@ impl ToolKind {
             Self::Calibrate => "calibrate",
             Self::Outliers => "outliers",
             Self::Stress => "stress",
+            Self::Stutter => "stutter",
         }
     }
 }
@@ -49,6 +51,7 @@ pub struct PhaseMUi {
     pub calibrate: bool,
     pub outliers: bool,
     pub stress: bool,
+    pub stutter: bool,
     pub ref_source: String,
     pub audition_speaker: String,
     source: String,
@@ -81,6 +84,7 @@ pub struct PhaseMUi {
     outlier_report: Option<OutliersJson>,
     outlier_row: Option<usize>,
     stress_report: Option<StressJson>,
+    stutter_report: Option<StutterJson>,
     keep_audition: Option<PathBuf>,
     keep_calibrate: Option<PathBuf>,
     job: Option<ToolRun>,
@@ -117,6 +121,7 @@ impl PhaseMUi {
             calibrate: false,
             outliers: false,
             stress: false,
+            stutter: false,
             source: String::new(),
             words: None,
             span: None,
@@ -149,6 +154,7 @@ impl PhaseMUi {
             outlier_report: None,
             outlier_row: None,
             stress_report: None,
+            stutter_report: None,
             keep_audition: None,
             keep_calibrate: None,
             job: None,
@@ -176,6 +182,7 @@ impl Browser {
     pub(crate) fn phase_m_windows(&mut self, ctx: &egui::Context) {
         self.clip_window_body(ctx);
         self.stress_window(ctx);
+        self.stutter_window(ctx);
     }
 
     pub(crate) fn phase_m_replaces(&self, tab: &str) -> bool {
@@ -353,6 +360,42 @@ impl Browser {
                 self.makers.notice = {
                     self.makers.notice_is_resolution_failure = false;
                     Some("Check stress needs the turn text and a rendered wav.".into())
+                };
+            }
+        }
+    }
+
+    pub(crate) fn start_stutter_check(&mut self, index: usize) {
+        self.makers.stutter = true;
+        self.makers.stutter_report = None;
+        let text = self
+            .editing
+            .turns
+            .as_ref()
+            .and_then(|turns| turns.turns.get(index))
+            .map(|turn| turn.body.clone())
+            .filter(|body| !body.trim().is_empty())
+            .or_else(|| {
+                self.episode
+                    .as_ref()
+                    .and_then(|episode| episode.turns.get(index))
+                    .map(|turn| turn.first_words.clone())
+            });
+        let wavs: Vec<String> = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(index))
+            .map(|turn| turn.wav_paths.iter().map(|w| w.display().to_string()).collect())
+            .unwrap_or_default();
+        match text {
+            Some(text) if !wavs.is_empty() => {
+                let call = stutter_invocation(&wavs, &text);
+                self.launch_tool(ToolKind::Stutter, call);
+            }
+            _ => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some("Check stutter needs the turn text and a rendered wav.".into())
                 };
             }
         }
@@ -539,6 +582,7 @@ impl Browser {
                 self.makers.outlier_report = Some(parsed);
             }
             Outcome::Stress(parsed) => self.makers.stress_report = Some(parsed),
+            Outcome::Stutter(parsed) => self.makers.stutter_report = Some(parsed),
         }
     }
 
@@ -1555,6 +1599,38 @@ impl Browser {
         self.makers.stress = open;
     }
 
+    fn stutter_window(&mut self, ctx: &egui::Context) {
+        if !self.makers.stutter {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Stutter check")
+            .open(&mut open)
+            .default_width(t::CLIP_PICKER_WIDTH)
+            .resizable(true)
+            .show(ctx, |ui| {
+                self.job_line(ui, ToolKind::Stutter);
+                if let Some(report) = self.makers.stutter_report.clone() {
+                    if report.stutters.is_empty() {
+                        ui.label(t::text("No stutter found", t::BODY, t::STATUS_PASSED));
+                    }
+                    for item in &report.stutters {
+                        ui.label(t::text(
+                            format!("{} · {:.2} s", item.word, item.at_s),
+                            t::BODY,
+                            t::STATUS_FAILED,
+                        ));
+                        ui.label(
+                            egui::RichText::new(&item.heard)
+                                .font(t::mono(t::BODY))
+                                .color(t::TEXT_MUTED),
+                        );
+                    }
+                }
+            });
+        self.makers.stutter = open;
+    }
+
     fn select_outlier(&mut self, row: usize) {
         let Some(turn_index) = self
             .makers
@@ -1961,6 +2037,7 @@ enum Outcome {
     Calibration(CalibrateJson),
     Outliers(OutliersJson),
     Stress(StressJson),
+    Stutter(StutterJson),
 }
 
 fn apply_tool_json(kind: ToolKind, bytes: &[u8]) -> Result<Outcome, String> {
@@ -1973,6 +2050,7 @@ fn apply_tool_json(kind: ToolKind, bytes: &[u8]) -> Result<Outcome, String> {
         ToolKind::Calibrate => Outcome::Calibration(parse_tool(bytes)?),
         ToolKind::Outliers => Outcome::Outliers(parse_tool(bytes)?),
         ToolKind::Stress => Outcome::Stress(parse_tool(bytes)?),
+        ToolKind::Stutter => Outcome::Stutter(parse_tool(bytes)?),
     })
 }
 

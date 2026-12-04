@@ -82,6 +82,12 @@ pub struct StressCheck {
     pub details: HashMap<String, serde_json::Value>,
 }
 #[derive(Clone, Debug, Deserialize)]
+pub struct StutterCheck {
+    pub word: String,
+    pub at_s: f64,
+    pub heard: String,
+}
+#[derive(Clone, Debug, Deserialize)]
 pub struct VerifyResult {
     pub turn_id: String,
     pub failed: bool,
@@ -95,6 +101,8 @@ pub struct VerifyResult {
     pub repetition: Option<String>,
     #[serde(default)]
     pub stress: Vec<StressCheck>,
+    #[serde(default)]
+    pub stutters: Vec<StutterCheck>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VerificationState {
