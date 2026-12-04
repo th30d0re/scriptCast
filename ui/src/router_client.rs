@@ -138,3 +138,82 @@ impl RouterClient for MemoryClient {
         "queue only, router not built (R1)".into()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch_queue() -> (PathBuf, JsonlQueueClient) {
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir()
+            .join(format!("scriptcast-router-{n}"))
+            .join("nested/queue.jsonl");
+        let queue = JsonlQueueClient::new(path.clone());
+        (path, queue)
+    }
+
+    fn context() -> SelectionContext {
+        SelectionContext {
+            episode: "fixture-ep".into(),
+            turn_ids: vec!["turn-1".into()],
+            cue_ids: vec!["intro".into()],
+            frame_paths: vec![PathBuf::from("SceneA_intro.png")],
+        }
+    }
+
+    fn selection_request(id: u64) -> RouterRequest {
+        RouterRequest::selection(
+            id,
+            &context(),
+            Some(PathBuf::from("/episodes/fixture-ep")),
+            "2026-01-01T00:00:00Z".into(),
+        )
+    }
+
+    #[test]
+    fn selection_request_carries_context_as_json_text() {
+        let request = selection_request(7);
+        assert_eq!(request.source, Source::Selection);
+        assert_eq!(request.selection_context(), Some(context()));
+        let typed = RouterRequest {
+            id: 8,
+            text: "hello".into(),
+            source: Source::Typed,
+            episode: None,
+            submitted_at: "2026-01-01T00:00:00Z".into(),
+        };
+        assert_eq!(typed.selection_context(), None);
+    }
+
+    #[test]
+    fn jsonl_queue_appends_one_parseable_line_per_submit() {
+        let (path, mut queue) = scratch_queue();
+        assert_eq!(queue.submit(&selection_request(1)), Delivery::Queued);
+        assert_eq!(queue.submit(&selection_request(2)), Delivery::Queued);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines.len(),
+            2,
+            "one line per submit, never a rewrite: {text}"
+        );
+        for (line, id) in lines.iter().zip([1, 2]) {
+            let parsed: RouterRequest = serde_json::from_str(line).unwrap();
+            assert_eq!(parsed.id, id);
+            assert_eq!(parsed.selection_context(), Some(context()));
+        }
+        let _ = std::fs::remove_dir_all(path.ancestors().nth(2).unwrap());
+    }
+
+    #[test]
+    fn memory_client_keeps_requests_in_order() {
+        let mut client = MemoryClient::default();
+        assert_eq!(client.submit(&selection_request(1)), Delivery::Queued);
+        assert_eq!(client.requests.len(), 1);
+        assert_eq!(client.requests[0].selection_context(), Some(context()));
+        assert!(!client.describe().is_empty());
+    }
+}
