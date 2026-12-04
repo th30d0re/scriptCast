@@ -339,3 +339,45 @@ fn all_buffered_lines_and_unterminated_tail_precede_exit() {
     assert_eq!(stdout, (0..2000).map(|n| n.to_string()).collect::<Vec<_>>());
     assert_eq!(stderr, ["final"]);
 }
+
+#[test]
+fn read_along_only_confirms_and_checkpoints_existing_timings() {
+    let tmp = Scratch::new();
+    let e = tmp.fixture();
+    let c = commands();
+    let spec = JobSpec::from_preset(&Preset::ReadAlong, &e, &c).unwrap();
+    assert!(!spec.synthesizes);
+    assert!(!spec.needs_confirmation());
+    assert_eq!(
+        args(&spec),
+        [
+            e.dir.display().to_string(),
+            "--script".into(),
+            e.script_path.as_ref().unwrap().display().to_string()
+        ]
+    );
+    assert_eq!(
+        Preset::safe_run("read-along-timings").unwrap(),
+        Preset::ReadAlong
+    );
+    let path = e.dir.join("word_timings.json");
+    std::fs::write(&path, b"old timings").unwrap();
+    let spec = JobSpec::from_preset(&Preset::ReadAlong, &e, &c).unwrap();
+    assert!(spec.needs_confirmation());
+    assert_eq!(spec.overwrites, vec![path.clone()]);
+    let files = scriptcast_ui::checkpoint::plan_files(&Preset::ReadAlong, &e).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, path);
+    let checkpoint = scriptcast_ui::checkpoint::create(
+        &e.dir,
+        Preset::ReadAlong.name(),
+        spec.argv(),
+        vec![],
+        &files,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(checkpoint.dir.join("word_timings.json")).unwrap(),
+        b"old timings"
+    );
+}
