@@ -114,7 +114,7 @@ pub fn layout(text: &str, registry: &Registry, raw: bool, width: f32) -> LayoutJ
         } else {
             t::font(t::BODY)
         },
-        color: t::TEXT_PRIMARY,
+        color: t::text_primary(),
         ..Default::default()
     };
     if raw {
@@ -130,11 +130,11 @@ pub fn layout(text: &str, registry: &Registry, raw: bool, width: f32) -> LayoutJ
             0.0,
             egui::TextFormat {
                 font_id: t::font(t::CAPTION),
-                color: if invalid { t::ON_DANGER } else { t::accent() },
+                color: if invalid { t::on_danger() } else { t::accent() },
                 background: if invalid {
-                    t::DANGER_PILL
+                    t::danger_pill()
                 } else {
-                    t::BG_SELECTED
+                    t::bg_selected()
                 },
                 expand_bg: t::TAG_BACKGROUND_EXPANSION,
                 ..Default::default()

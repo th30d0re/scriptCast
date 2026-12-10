@@ -644,6 +644,14 @@ fn probe_clip_engines(python: &Path, pythonpath: Option<&Path>, path: &OsStr) ->
     )
 }
 
+pub(crate) fn probe_clip_engines_for_dictation(
+    python: &Path,
+    pythonpath: Option<&Path>,
+    path: &OsStr,
+) -> bool {
+    probe_clip_engines(python, pythonpath, path)
+}
+
 fn probe_python(
     p: &Path,
     code: &str,

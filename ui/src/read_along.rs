@@ -187,11 +187,11 @@ impl Transcript {
             _ => Vec::new(),
         };
         let style = style.filter(|_| !merged.is_empty());
-        let normal = egui::TextFormat::simple(t::font(t::BODY), t::TEXT_PRIMARY);
-        let active_fmt = egui::TextFormat::simple(t::bold(t::BODY), t::ON_ACCENT);
-        let not_heard_inline = egui::TextFormat::simple(t::bold(t::BODY), t::STATUS_FAILED);
-        let not_heard_pill = egui::TextFormat::simple(t::bold(t::BODY), t::ON_DANGER);
-        let label_fmt = egui::TextFormat::simple(t::font(t::NOT_HEARD_LABEL), t::ON_DANGER);
+        let normal = egui::TextFormat::simple(t::font(t::BODY), t::text_primary());
+        let active_fmt = egui::TextFormat::simple(t::bold(t::BODY), t::on_accent());
+        let not_heard_inline = egui::TextFormat::simple(t::bold(t::BODY), t::status_failed());
+        let not_heard_pill = egui::TextFormat::simple(t::bold(t::BODY), t::on_danger());
+        let label_fmt = egui::TextFormat::simple(t::font(t::NOT_HEARD_LABEL), t::on_danger());
 
         let mut job = egui::text::LayoutJob::default();
         let mut job_chars = 0usize;
@@ -338,7 +338,7 @@ impl Transcript {
                 let line = not_heard::summary_line(text, &merged, t::NOT_HEARD_SUMMARY_MAX);
                 Some(
                     ui.painter()
-                        .layout_no_wrap(line, t::font(t::SECONDARY), t::STATUS_FAILED),
+                        .layout_no_wrap(line, t::font(t::SECONDARY), t::status_failed()),
                 )
             }
             _ => None,
@@ -381,7 +381,7 @@ impl Transcript {
             painter.rect_filled(
                 pill.translate(origin.to_vec2()),
                 t::READ_ALONG_RADIUS,
-                t::DANGER_PILL,
+                t::danger_pill(),
             );
         }
         for (pill, _) in self.pills.iter().filter(|(_, k)| *k == PillKind::Accent) {
@@ -391,10 +391,10 @@ impl Transcript {
                 t::accent(),
             );
         }
-        painter.galley(origin, self.galley.clone(), t::TEXT_PRIMARY);
+        painter.galley(origin, self.galley.clone(), t::text_primary());
         if let Some(summary) = &self.summary {
             let y = origin.y + self.galley.size().y + t::SPACE_4;
-            painter.galley(pos2(origin.x, y), summary.clone(), t::STATUS_FAILED);
+            painter.galley(pos2(origin.x, y), summary.clone(), t::status_failed());
         }
     }
 }

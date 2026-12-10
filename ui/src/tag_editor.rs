@@ -145,7 +145,7 @@ pub fn body(
             ui.label(t::text(
                 format!("{tag} {message}"),
                 t::CAPTION,
-                t::STATUS_FAILED,
+                t::status_failed(),
             ));
         }
     }
@@ -153,7 +153,7 @@ pub fn body(
         ui.label(t::text(
             "Fix invalid pause or clip to save.",
             t::CAPTION,
-            t::STATUS_FAILED,
+            t::status_failed(),
         ));
     }
     output.response.response
@@ -187,9 +187,9 @@ pub fn clip_picker(ui: &mut Ui, state: &mut Toolbar, registry: &Registry) -> Opt
                 let chosen = state.selected.as_ref() == Some(&clip.id);
                 let frame = egui::Frame::new()
                     .fill(if chosen {
-                        t::BG_SELECTED
+                        t::bg_selected()
                     } else {
-                        t::BG_SURFACE
+                        t::bg_surface()
                     })
                     .inner_margin(t::SPACE_4);
                 frame.show(ui, |ui| {
@@ -200,7 +200,7 @@ pub fn clip_picker(ui: &mut Ui, state: &mut Toolbar, registry: &Registry) -> Opt
                         ui.label(t::text(
                             format!("{:.1} s", clip.end - clip.start),
                             t::CAPTION,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                         if ui.button("▶").clicked() {
                             state.preview = Some(clip.id.clone());
@@ -209,9 +209,9 @@ pub fn clip_picker(ui: &mut Ui, state: &mut Toolbar, registry: &Registry) -> Opt
                     ui.label(t::text(
                         clip.source.to_string_lossy(),
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
-                    ui.label(t::text(&clip.citation, t::CAPTION, t::TEXT_SUBTLE));
+                    ui.label(t::text(&clip.citation, t::CAPTION, t::text_subtle()));
                 });
             }
             if registry.clips.is_empty() {
@@ -219,7 +219,7 @@ pub fn clip_picker(ui: &mut Ui, state: &mut Toolbar, registry: &Registry) -> Opt
             }
         });
     if let Some(error) = &state.preview_error {
-        ui.label(t::text(error, t::CAPTION, t::STATUS_FAILED));
+        ui.label(t::text(error, t::CAPTION, t::status_failed()));
     }
     let id = state.selected.clone();
     if t::primary_button(

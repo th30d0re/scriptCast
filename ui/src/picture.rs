@@ -437,7 +437,7 @@ pub fn show(
                     *preview = setting;
                 }
             }
-            ui.label(t::text("Preview", t::FIELD_LABEL, t::TEXT_MUTED).font(t::bold(t::FIELD_LABEL)));
+            ui.label(t::text("Preview", t::FIELD_LABEL, t::text_muted()).font(t::bold(t::FIELD_LABEL)));
         });
     });
     let caption_h = t::BODY + t::SPACE_8;
@@ -466,14 +466,14 @@ pub fn show(
         empty(ui, frame, width, height);
     }
     if frame.hold {
-        ui.label(t::text("SHOT", t::FIELD_LABEL, t::TEXT_MUTED).font(t::bold(t::FIELD_LABEL)));
+        ui.label(t::text("SHOT", t::FIELD_LABEL, t::text_muted()).font(t::bold(t::FIELD_LABEL)));
         let size = drawn_size
             .map(|[w, h]| format!("  ·  {w}×{h}"))
             .unwrap_or_default();
         ui.label(t::text(
             format!("{}{size}  ·  holds {}", frame.shot_id, frame.primary),
             t::BODY,
-            t::TEXT_PRIMARY,
+            t::text_primary(),
         ));
     } else if motion.is_some() || frame.still.is_some() {
         let size = drawn_size
@@ -482,7 +482,7 @@ pub fn show(
         ui.label(t::text(
             format!("{}{size}  ·  {}", frame.shot_id, clock(frame.playhead_ms)),
             t::SECONDARY,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
     }
 }
@@ -527,29 +527,29 @@ fn fit_still(image: image::DynamicImage) -> image::RgbaImage {
 fn empty(ui: &mut Ui, frame: &Frame, width: f32, height: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, t::RADIUS_CONTROL, t::BG_WINDOW);
-    dash_rect(painter, rect, Stroke::new(1.0, t::BORDER_DEFAULT));
+    painter.rect_filled(rect, t::RADIUS_CONTROL, t::bg_window());
+    dash_rect(painter, rect, Stroke::new(1.0, t::border_default()));
     let center = rect.center();
     painter.text(
         pos2(center.x, center.y - 18.0),
         Align2::CENTER_CENTER,
         &frame.shot_id,
         t::bold(t::BODY),
-        t::TEXT_PRIMARY,
+        t::text_primary(),
     );
     painter.text(
         center,
         Align2::CENTER_CENTER,
         seconds(frame.duration_ms),
         t::font(t::BODY),
-        t::TEXT_MUTED,
+        t::text_muted(),
     );
     painter.text(
         pos2(center.x, center.y + 18.0),
         Align2::CENTER_CENTER,
         "No picture yet",
         t::font(t::BODY),
-        t::TEXT_SUBTLE,
+        t::text_subtle(),
     );
 }
 

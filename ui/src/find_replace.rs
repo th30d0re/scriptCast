@@ -193,9 +193,9 @@ impl Browser {
                 count,
                 t::SECONDARY,
                 if self.find.invalid {
-                    t::STATUS_FAILED
+                    t::status_failed()
                 } else {
-                    t::TEXT_MUTED
+                    t::text_muted()
                 },
             ));
             for (label, previous) in [("Previous", true), ("Next", false)] {
@@ -232,7 +232,7 @@ impl Browser {
                     self.request_regenerate_edited(stale, ui.ctx());
                 }
             }
-            ui.label(t::text("Episode text", t::CAPTION, t::TEXT_SUBTLE));
+            ui.label(t::text("Episode text", t::CAPTION, t::text_subtle()));
             ui.menu_button("Options ▸", |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Mode:");
@@ -264,6 +264,7 @@ impl Browser {
                     ui.close();
                 }
                 for (label, mode) in [
+                    ("Notes", InspectorMode::Notes),
                     ("Jobs", InspectorMode::Jobs),
                     ("Verification", InspectorMode::Verification),
                     ("Selected", InspectorMode::SelectedTurn),
@@ -272,7 +273,8 @@ impl Browser {
                         ui,
                         label,
                         None,
-                        self.selected.is_some() || label == "Jobs",
+                        self.selected.is_some()
+                            || matches!(mode, InspectorMode::Jobs | InspectorMode::Notes),
                     )
                     .clicked()
                     {
@@ -289,7 +291,7 @@ impl Browser {
         }
         if self.find.replace_open {
             ui.horizontal(|ui| {
-                ui.label(t::text("Replace", t::SECONDARY, t::TEXT_MUTED));
+                ui.label(t::text("Replace", t::SECONDARY, t::text_muted()));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.find.replacement)
                         .desired_width(t::FIND_FIELD_WIDTH)
@@ -316,13 +318,13 @@ impl Browser {
                         self.find.confirmation = Some((all.clone(), hash));
                     }
                 }
-                ui.label(t::text(all.preview(), t::SECONDARY, t::TEXT_MUTED));
+                ui.label(t::text(all.preview(), t::SECONDARY, t::text_muted()));
             });
             if self.editing.draft.is_some() {
                 ui.label(t::text(
                     "Save or cancel the open edit first",
                     t::CAPTION,
-                    t::STATUS_FAILED,
+                    t::status_failed(),
                 ));
             }
         }
@@ -342,11 +344,11 @@ impl Browser {
         let mut confirm = false;
         let mut cancel = false;
         let response = egui::Modal::new(egui::Id::new("replace_confirmation"))
-            .backdrop_color(t::BG_SCRIM)
+            .backdrop_color(t::bg_scrim())
             .frame(
                 egui::Frame::new()
-                    .fill(t::BG_RAISED)
-                    .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                    .fill(t::bg_raised())
+                    .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                     .corner_radius(t::RADIUS_DIALOG as u8)
                     .inner_margin(t::DIALOG_PADDING),
             )

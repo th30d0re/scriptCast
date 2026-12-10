@@ -224,7 +224,7 @@ impl Browser {
         let right_rect =
             egui::Rect::from_min_max(egui::pos2(left_rect.right() + gap, body.top()), body.max);
         self.discrepancy_left(
-            &mut view::region(ui, "disc_left", left_rect, t::BG_WINDOW),
+            &mut view::region(ui, "disc_left", left_rect, t::bg_window()),
             LeftMeta {
                 index,
                 episode: &episode,
@@ -244,7 +244,7 @@ impl Browser {
             },
         );
         self.discrepancy_right(
-            &mut view::region(ui, "disc_right", right_rect, t::BG_WINDOW),
+            &mut view::region(ui, "disc_right", right_rect, t::bg_window()),
             score,
             &mut save,
             &mut cancel,
@@ -288,7 +288,7 @@ impl Browser {
                 meta.episode, meta.speaker, meta.start, meta.dur
             ),
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
         ui.add_space(t::SPACE_8);
         ui.horizontal(|ui| {
@@ -296,7 +296,7 @@ impl Browser {
                 let selected = *actions.mode == candidate;
                 let label = candidate.label();
                 let response =
-                    ui.selectable_label(selected, t::text(label, t::BODY, t::TEXT_PRIMARY));
+                    ui.selectable_label(selected, t::text(label, t::BODY, t::text_primary()));
                 if response.clicked() && !selected {
                     *actions.mode = candidate;
                     *actions.mode_changed = true;
@@ -305,7 +305,7 @@ impl Browser {
             ui.label(t::text(
                 "Ensemble · not ground truth",
                 t::CAPTION,
-                t::TEXT_SUBTLE,
+                t::text_subtle(),
             ));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if t::secondary_button(ui, "Edit script", None, true).clicked() {
@@ -315,9 +315,9 @@ impl Browser {
         });
         ui.add_space(t::SPACE_8);
         ui.horizontal(|ui| {
-            ui.label(t::text("Expected script", t::FIELD_LABEL, t::TEXT_MUTED));
+            ui.label(t::text("Expected script", t::FIELD_LABEL, t::text_muted()));
             ui.add_space(ui.available_width() / 2.0 - t::SPACE_20);
-            ui.label(t::text("Recognizer heard", t::FIELD_LABEL, t::TEXT_MUTED));
+            ui.label(t::text("Recognizer heard", t::FIELD_LABEL, t::text_muted()));
         });
         ui.add_space(t::SPACE_4);
 
@@ -327,7 +327,7 @@ impl Browser {
                 "No second opinion yet for failed turns. \
                  Run Jobs → Second opinion (failed turns).",
             );
-            ui.label(t::text(hint, t::BODY, t::TEXT_MUTED));
+            ui.label(t::text(hint, t::BODY, t::text_muted()));
             let s = self.spec(&Preset::SecondOpinion);
             let run_hint = s
                 .as_ref()
@@ -367,10 +367,10 @@ impl Browser {
                     let stroke = if is_sel {
                         egui::Stroke::new(t::BORDER * 2.0, t::accent())
                     } else {
-                        egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT)
+                        egui::Stroke::new(t::BORDER, t::border_default())
                     };
                     let frame = egui::Frame::new()
-                        .fill(t::BG_RAISED)
+                        .fill(t::bg_raised())
                         .stroke(stroke)
                         .corner_radius(t::RADIUS_CARD as u8)
                         .inner_margin(t::SPACE_12);
@@ -396,10 +396,10 @@ impl Browser {
         ui.label(t::text(
             "Agreement is a clue, not a verdict. Listen before deciding.",
             t::CAPTION,
-            t::TEXT_SUBTLE,
+            t::text_subtle(),
         ));
         if let Some(line) = meta.stress_line {
-            ui.label(t::text(line, t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text(line, t::CAPTION, t::text_muted()));
         }
     }
 
@@ -431,7 +431,7 @@ impl Browser {
         } else {
             "Manual decision · not saved"
         };
-        ui.label(t::text(status, t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text(status, t::CAPTION, t::text_muted()));
         ui.add_space(t::SPACE_8);
 
         let Some(form) = self.review.as_mut() else {
@@ -442,10 +442,10 @@ impl Browser {
             let stroke = if selected {
                 egui::Stroke::new(t::BORDER, t::accent())
             } else {
-                egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT)
+                egui::Stroke::new(t::BORDER, t::border_default())
             };
             let frame = egui::Frame::new()
-                .fill(t::BG_RAISED)
+                .fill(t::bg_raised())
                 .stroke(stroke)
                 .corner_radius(t::RADIUS_CONTROL as u8)
                 .inner_margin(t::SPACE_10);
@@ -461,8 +461,8 @@ impl Browser {
                             ui.painter().circle_filled(dot.center(), 3.0, t::accent());
                         }
                         ui.vertical(|ui| {
-                            ui.label(t::text(outcome.card_title(), t::BODY, t::TEXT_PRIMARY));
-                            ui.label(t::text(outcome.card_detail(), t::CAPTION, t::TEXT_MUTED));
+                            ui.label(t::text(outcome.card_title(), t::BODY, t::text_primary()));
+                            ui.label(t::text(outcome.card_detail(), t::CAPTION, t::text_muted()));
                         });
                     });
                 })
@@ -487,7 +487,7 @@ impl Browser {
             "Saved decisions can be undone. Saving never replaces audio. \
              Regeneration requires confirmation.",
             t::CAPTION,
-            t::TEXT_SUBTLE,
+            t::text_subtle(),
         ));
 
         ui.add_space(t::SPACE_12);
@@ -499,7 +499,7 @@ impl Browser {
             .id_salt("disc_provenance")
             .default_open(false)
             .show(ui, |ui| {
-                ui.label(t::text(score_line, t::BODY, t::TEXT_PRIMARY));
+                ui.label(t::text(score_line, t::BODY, t::text_primary()));
             });
         egui::CollapsingHeader::new("Corrected transcription draft")
             .id_salt("disc_correction")
@@ -508,7 +508,7 @@ impl Browser {
                 ui.label(t::text(
                     "Reviewer correction — raw recognition retained",
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
                 let response = ui.add(
                     egui::TextEdit::multiline(&mut form.correction)
@@ -526,13 +526,13 @@ impl Browser {
                 ui.label(t::text(
                     "Opt-in off · no automatic retraining",
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
                 let mut off = false;
                 ui.add_enabled_ui(false, |ui| {
                     ui.checkbox(
                         &mut off,
-                        t::text("Save for model improvement", t::BODY, t::TEXT_PRIMARY),
+                        t::text("Save for model improvement", t::BODY, t::text_primary()),
                     )
                     .on_disabled_hover_text("Not available yet");
                 });
@@ -542,13 +542,13 @@ impl Browser {
             ui.label(t::text(
                 crate::review::SAVED_BANNER,
                 t::BODY,
-                t::STATUS_PASSED,
+                t::status_passed(),
             ));
         }
         if let Some(notice) = &form.notice
             && !form.saved
         {
-            ui.label(t::text(notice, t::CAPTION, t::STATUS_FAILED));
+            ui.label(t::text(notice, t::CAPTION, t::status_failed()));
         }
     }
 
@@ -582,10 +582,10 @@ impl Browser {
 
     pub(crate) fn discrepancy_audio_strip(&mut self, ui: &mut Ui) {
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, t::BG_SURFACE);
+        ui.painter().rect_filled(rect, 0.0, t::bg_surface());
         ui.painter().line_segment(
             [rect.left_top(), rect.right_top()],
-            egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+            egui::Stroke::new(t::BORDER, t::border_default()),
         );
         let Some(turn) = self.selected else {
             return;
@@ -609,7 +609,7 @@ impl Browser {
         row.label(t::text(
             format!("Turn {index:03} · Original rendered audio · {state}"),
             t::BODY,
-            t::TEXT_PRIMARY,
+            t::text_primary(),
         ));
         let track = egui::Rect::from_min_max(
             egui::pos2(
@@ -624,8 +624,8 @@ impl Browser {
         row.painter().rect(
             track,
             t::RADIUS_WAVE_VIEWPORT,
-            t::BG_WINDOW,
-            egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+            t::bg_window(),
+            egui::Stroke::new(t::BORDER, t::border_default()),
             StrokeKind::Inside,
         );
         if let Some(env) = self.waveforms.as_ref().and_then(|w| w.get(turn)) {
@@ -653,7 +653,7 @@ impl Browser {
                     painter.rect_filled(
                         egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(t::WAVE_BAR, h)),
                         0.0,
-                        t::TEXT_PRIMARY,
+                        t::text_primary(),
                     );
                 }
             }
@@ -693,19 +693,19 @@ fn paint_diff_card(ui: &mut Ui, card: &DiffCard, index: usize, n: usize) {
     ui.label(t::text(
         format!("Difference {index} of {n}"),
         t::CAPTION,
-        t::TEXT_MUTED,
+        t::text_muted(),
     ));
     ui.label(
         RichText::new(card.verdict)
             .font(t::font(t::BODY))
-            .color(t::TEXT_PRIMARY)
+            .color(t::text_primary())
             .strong(),
     );
     if let Some(hint) = card.hint {
-        ui.label(t::text(hint, t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text(hint, t::CAPTION, t::text_muted()));
     }
     for warning in &card.warnings {
-        ui.label(t::text(warning, t::CAPTION, t::STATUS_FAILED));
+        ui.label(t::text(warning, t::CAPTION, t::status_failed()));
     }
 }
 
@@ -721,7 +721,7 @@ fn paint_phrase(ui: &mut Ui, value: &str, reference: &str) {
             0.0,
             egui::TextFormat {
                 font_id: t::font(t::BODY),
-                color: t::TEXT_SUBTLE,
+                color: t::text_subtle(),
                 ..Default::default()
             },
         );
@@ -733,7 +733,7 @@ fn paint_phrase(ui: &mut Ui, value: &str, reference: &str) {
                     0.0,
                     egui::TextFormat {
                         font_id: t::font(t::BODY),
-                        color: t::TEXT_PRIMARY,
+                        color: t::text_primary(),
                         ..Default::default()
                     },
                 );
@@ -745,9 +745,9 @@ fn paint_phrase(ui: &mut Ui, value: &str, reference: &str) {
                 egui::TextFormat {
                     font_id: t::font(t::BODY),
                     color: if differs {
-                        t::STATUS_FAILED
+                        t::status_failed()
                     } else {
-                        t::TEXT_PRIMARY
+                        t::text_primary()
                     },
                     ..Default::default()
                 },

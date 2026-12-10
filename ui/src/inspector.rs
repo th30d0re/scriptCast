@@ -16,6 +16,7 @@ pub enum InspectorMode {
     SelectedTurn,
     Verification,
     Jobs,
+    Notes,
 }
 impl InspectorMode {
     pub fn width(self) -> f32 {
@@ -23,6 +24,7 @@ impl InspectorMode {
             Self::SelectedTurn => t::INSPECTOR_WIDTH_SELECTED_TURN,
             Self::Verification => t::INSPECTOR_WIDTH_VERIFICATION,
             Self::Jobs => t::INSPECTOR_WIDTH_JOB_RUNNER,
+            Self::Notes => t::INSPECTOR_WIDTH_JOB_RUNNER,
         }
     }
     /// Width for the review row: a persisted override, else this mode's default,
@@ -37,6 +39,7 @@ impl InspectorMode {
             Self::SelectedTurn => "Selected turn",
             Self::Verification => "Verification",
             Self::Jobs => "Job runner",
+            Self::Notes => "Notes",
         }
     }
 }
@@ -97,7 +100,7 @@ pub fn read_along_strip(
             });
             paint_read_along(ui, &display, active);
         } else if let Some(prompt) = clip_transcript_prompt(episode, &turn.id) {
-            ui.label(t::text(prompt, t::SECONDARY, t::TEXT_MUTED));
+            ui.label(t::text(prompt, t::SECONDARY, t::text_muted()));
             if t::secondary_button(ui, "Run…", None, enabled).clicked() {
                 action = Some(Action::RunClipTranscripts);
             }
@@ -113,12 +116,12 @@ pub fn read_along_strip(
         });
         paint_read_along(ui, &display, active);
     } else if let Some(prompt) = read_along_prompt(episode, &turn.id) {
-        ui.label(t::text(prompt, t::SECONDARY, t::TEXT_MUTED));
+        ui.label(t::text(prompt, t::SECONDARY, t::text_muted()));
         if t::secondary_button(ui, "Run…", None, enabled).clicked() {
             action = Some(Action::RunReadAlong);
         }
     } else if let Some(notice) = &episode.read_along.notice {
-        ui.label(t::text(notice, t::SECONDARY, t::TEXT_MUTED));
+        ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
     }
     action
 }
@@ -213,10 +216,10 @@ pub fn show(
     let rect = ui.max_rect();
     ui.painter().line_segment(
         [rect.left_top(), rect.left_bottom()],
-        egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+        egui::Stroke::new(t::BORDER, t::border_default()),
     );
     let head = Rect::from_min_size(rect.min, vec2(rect.width(), t::INSPECTOR_HEADING_HEIGHT));
-    ui.painter().rect_filled(head, 0, t::BG_RAISED);
+    ui.painter().rect_filled(head, 0, t::bg_raised());
     view::rule(ui, head);
     let title_rect = view::inset(head, t::SPACE_16, 0.0);
     view::line(
@@ -224,7 +227,7 @@ pub fn show(
         title_rect,
         mode.title(),
         t::bold(t::SECTION_TITLE),
-        t::TEXT_PRIMARY,
+        t::text_primary(),
     );
     let counter = format!("{:03} / {}", turn.index, episode.turns.len());
     let counter_width = t::text_width(ui, &counter, t::font(t::CAPTION));
@@ -236,7 +239,7 @@ pub fn show(
         ),
         &counter,
         t::font(t::CAPTION),
-        t::TEXT_MUTED,
+        t::text_muted(),
     );
     let body = Rect::from_min_max(head.left_bottom(), rect.max);
     let mut body_ui = ui.new_child(
@@ -261,7 +264,7 @@ pub fn show(
             ui.add_space(t::SPACE_16);
             ui.spacing_mut().item_spacing.y = t::SPACE_12;
             if let Some(notice) = picture_notice {
-                ui.label(t::text(notice, t::SECONDARY, t::TEXT_MUTED));
+                ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
             }
             if let Some(frame) = picture {
                 if frame.clip.is_some() && matches!(transport, Transport::Playing(_)) {
@@ -285,14 +288,14 @@ pub fn show(
                 if ui
                     .selectable_label(
                         !editing.edit_tab,
-                        t::text("Turn view", t::BODY, t::TEXT_PRIMARY),
+                        t::text("Turn view", t::BODY, t::text_primary()),
                     )
                     .clicked()
                 {
                     editing.edit_tab = false;
                 }
                 if ui
-                    .selectable_label(editing.edit_tab, t::text("Edit", t::BODY, t::TEXT_PRIMARY))
+                    .selectable_label(editing.edit_tab, t::text("Edit", t::BODY, t::text_primary()))
                     .clicked()
                 {
                     edit_action = Some(editing::Action::Open);
@@ -361,14 +364,14 @@ pub fn show(
                 ui.label(t::text(
                     format!("Full text unavailable: {}", editing.unavailable()),
                     t::SECONDARY,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
             }
             if let Some(error) = &editing.changes_error {
                 ui.label(t::text(
                     format!("Edit markers unavailable: {error}"),
                     t::CAPTION,
-                    t::STATUS_FAILED,
+                    t::status_failed(),
                 ));
             }
             if is_clip && !editing.edit_tab {
@@ -403,19 +406,19 @@ pub fn show(
                     );
                 } else if read_along && let Some(prompt) = clip_transcript_prompt(episode, &turn.id)
                 {
-                    ui.label(t::text(prompt, t::SECONDARY, t::TEXT_MUTED));
+                    ui.label(t::text(prompt, t::SECONDARY, t::text_muted()));
                     if t::secondary_button(ui, "Run…", None, enabled).clicked() {
                         action = Some(Action::RunClipTranscripts);
                     }
                 } else if let Some(notice) = &episode.clip_transcripts.notice {
-                    ui.label(t::text(notice, t::SECONDARY, t::TEXT_MUTED));
+                    ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
                 }
             } else if !is_clip
                 && read_along
                 && !editing.edit_tab
                 && let Some(prompt) = read_along_prompt(episode, &turn.id)
             {
-                ui.label(t::text(prompt, t::SECONDARY, t::TEXT_MUTED));
+                ui.label(t::text(prompt, t::SECONDARY, t::text_muted()));
                 if t::secondary_button(ui, "Run…", None, enabled).clicked() {
                     action = Some(Action::RunReadAlong);
                 }
@@ -423,17 +426,17 @@ pub fn show(
                 && let Some(notice) = &episode.read_along.notice
                 && !read_along
             {
-                ui.label(t::text(notice, t::SECONDARY, t::TEXT_MUTED));
+                ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
             }
             if let Some(notice) = &editing.notice {
-                ui.label(t::text(notice, t::SECONDARY, t::TEXT_MUTED));
+                ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
             }
             if let Some(report) = &editing.k.authority {
                 for problem in report.problems.iter().filter(|p| p.index == turn_idx) {
                     ui.label(t::text(
                         format!("{} {}", problem.tag, problem.message),
                         t::CAPTION,
-                        t::STATUS_FAILED,
+                        t::status_failed(),
                     ));
                 }
             }
@@ -499,14 +502,14 @@ pub fn show(
             ui.label(t::text(
                 "Space · Play / pause",
                 t::SECONDARY,
-                t::TEXT_SUBTLE,
+                t::text_subtle(),
             ));
             ui.label(t::text(
                 "↑ ↓ · Select previous / next turn",
                 t::SECONDARY,
-                t::TEXT_SUBTLE,
+                t::text_subtle(),
             ));
-            ui.label(t::text("Esc · Stop playback", t::SECONDARY, t::TEXT_SUBTLE));
+            ui.label(t::text("Esc · Stop playback", t::SECONDARY, t::text_subtle()));
             ui.add_space(t::SPACE_16);
         });
     (action, edit_action)
@@ -529,13 +532,13 @@ fn ensemble_block(
         ui.label(t::text(
             "Row highlighting is aligned to your transcript; unmatched words are approximate.",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
     } else if follow_recording {
         ui.label(t::text(
             "Highlighting follows the recording's transcript",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
     }
     if clip.listen_manually {
@@ -545,20 +548,20 @@ fn ensemble_block(
                 clip.whisper_disagreement_pct
             ),
             t::SECONDARY,
-            t::STATUS_FAILED,
+            t::status_failed(),
         ));
     } else {
         ui.label(t::text(
             format!("Whisper disagreement {:.1}%", clip.whisper_disagreement_pct),
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
     }
     if !clip.all_phonon2() {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = t::SPACE_8;
             for engine in clip.engine_labels() {
-                ui.label(t::text(engine, t::CAPTION, t::TEXT_MUTED));
+                ui.label(t::text(engine, t::CAPTION, t::text_muted()));
             }
         });
     }
@@ -568,7 +571,7 @@ fn ensemble_block(
             ui.label(t::text(
                 format!("Coverage warning: {excerpt}"),
                 t::CAPTION,
-                t::STATUS_FAILED,
+                t::status_failed(),
             ));
         }
     }
@@ -590,9 +593,9 @@ fn field(ui: &mut Ui, label: &str, value: &str, mono: bool) {
     let rich = if mono {
         egui::RichText::new(value)
             .font(t::mono(t::BODY))
-            .color(t::TEXT_PRIMARY)
+            .color(t::text_primary())
     } else {
-        t::text(value, t::BODY, t::TEXT_PRIMARY)
+        t::text(value, t::BODY, t::text_primary())
     };
     ui.label(rich);
 }

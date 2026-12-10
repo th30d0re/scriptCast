@@ -100,13 +100,13 @@ fn displayed(editing: &editing::Editing, index: usize) -> (usize, String) {
 
 fn menu_row(ui: &mut Ui, label: &str, shortcut: &str, enabled: bool, danger: bool) -> bool {
     let text = if danger {
-        t::text(label, t::BODY, t::STATUS_FAILED)
+        t::text(label, t::BODY, t::status_failed())
     } else {
-        t::text(label, t::BODY, t::TEXT_PRIMARY)
+        t::text(label, t::BODY, t::text_primary())
     };
     ui.add_enabled(
         enabled,
-        egui::Button::new(text).shortcut_text(t::text(shortcut, t::CAPTION, t::TEXT_MUTED)),
+        egui::Button::new(text).shortcut_text(t::text(shortcut, t::CAPTION, t::text_muted())),
     )
     .clicked()
 }
@@ -141,7 +141,7 @@ pub fn menu(ui: &mut Ui, editing: &mut editing::Editing, index: usize, enabled: 
     ui.label(t::text(
         format!("TURN {number:03} · {}", name.to_uppercase()),
         t::CAPTION,
-        t::TEXT_MUTED,
+        t::text_muted(),
     ));
     ui.separator();
     let blocked = (!enabled).then_some("Finish the current edit first");
@@ -293,10 +293,10 @@ pub fn new_editor(ui: &mut Ui, editing: &mut editing::Editing, panel: bool) {
         (None, None) => "New turn".into(),
     };
     if panel {
-        ui.label(t::text(&place, t::CAPTION, t::TEXT_MUTED));
-        ui.label(t::text("SPEAKER", t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text(&place, t::CAPTION, t::text_muted()));
+        ui.label(t::text("SPEAKER", t::CAPTION, t::text_muted()));
     } else {
-        ui.label(t::text(&place, t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text(&place, t::CAPTION, t::text_muted()));
     }
     let speaker = editing
         .registry
@@ -322,7 +322,7 @@ pub fn new_editor(ui: &mut Ui, editing: &mut editing::Editing, panel: bool) {
             }
         });
     if panel {
-        ui.label(t::text("TIME · EDITABLE", t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text("TIME · EDITABLE", t::CAPTION, t::text_muted()));
     }
     ui.add(
         egui::TextEdit::singleline(&mut draft.timestamp)
@@ -356,11 +356,11 @@ pub fn new_editor(ui: &mut Ui, editing: &mut editing::Editing, panel: bool) {
         ui.label(t::text(
             "Clip required · no free text",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
     } else {
         if panel {
-            ui.label(t::text("TRANSCRIPT", t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text("TRANSCRIPT", t::CAPTION, t::text_muted()));
         }
         let placeholder = format!(
             "Write what {} says…",
@@ -399,7 +399,7 @@ pub fn new_editor(ui: &mut Ui, editing: &mut editing::Editing, panel: bool) {
             ui.label(t::text(
                 format!("{} renders with {}.", speaker.name, speaker.engine),
                 t::CAPTION,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
         }
     }
@@ -433,7 +433,7 @@ pub fn script_table(
         ui.label(t::text(
             "Script turns · audio unchanged",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
         for index in 0..=turns.len() {
             if mode == EditMode::Row
@@ -444,7 +444,7 @@ pub fn script_table(
                     .is_some_and(|d| d.position == index)
             {
                 egui::Frame::new()
-                    .fill(t::BG_SELECTED)
+                    .fill(t::bg_selected())
                     .inner_margin(t::SPACE_8)
                     .show(ui, |ui| new_editor(ui, editing, false));
             }
@@ -741,7 +741,7 @@ impl Browser {
                     self.editing.k.delete = None;
                 }
                 if ui
-                    .button(t::text("Delete turn", t::BODY, t::STATUS_FAILED))
+                    .button(t::text("Delete turn", t::BODY, t::status_failed()))
                     .clicked()
                 {
                     self.editing.k.delete = None;
@@ -958,7 +958,7 @@ impl Browser {
                     ui.label(t::text(
                         format!("{}: {} {}", p.index + 1, p.tag, p.message),
                         t::CAPTION,
-                        t::STATUS_FAILED,
+                        t::status_failed(),
                     ));
                 }
             }

@@ -506,11 +506,11 @@ pub fn show(
     view.sync_to_turn(selected_turn_id);
 
     let mut action = StageAction::None;
-    ui.label(t::text("Stage stills", t::BODY, t::TEXT_PRIMARY).font(t::bold(t::BODY)));
+    ui.label(t::text("Stage stills", t::BODY, t::text_primary()).font(t::bold(t::BODY)));
     ui.label(t::text(
         format!("{} · {} frames", view.plan.episode, view.plan.frames.len()),
         t::SECONDARY,
-        t::TEXT_MUTED,
+        t::text_muted(),
     ));
     if t::secondary_button(ui, "Kit review", None, true).clicked() {
         action = StageAction::OpenKitReview;
@@ -519,7 +519,7 @@ pub fn show(
         ui.label(t::text(
             format!("Selection mode · {} selected", view.selected_frames.len()),
             t::SECONDARY,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
         let can_send = !view.selected_frames.is_empty();
         if t::secondary_button(ui, "Send selection", None, can_send).clicked() {
@@ -560,11 +560,11 @@ pub fn show(
         ui.label(t::text(
             "Ctrl+R to select frames",
             t::SECONDARY,
-            t::TEXT_SUBTLE,
+            t::text_subtle(),
         ));
     }
     if let Some(notice) = &view.notice {
-        ui.label(t::text(notice.clone(), t::SECONDARY, t::TEXT_MUTED));
+        ui.label(t::text(notice.clone(), t::SECONDARY, t::text_muted()));
     }
 
     let thumb_h = view.thumb_height();
@@ -592,13 +592,13 @@ pub fn show(
                     );
                 } else {
                     ui.painter()
-                        .rect_filled(rect, t::RADIUS_CONTROL, t::BG_RAISED);
+                        .rect_filled(rect, t::RADIUS_CONTROL, t::bg_raised());
                     ui.painter().text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
                         &frame.file_name,
                         t::font(t::SECONDARY),
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     );
                 }
                 if image_response.clicked() {

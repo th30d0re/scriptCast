@@ -236,7 +236,7 @@ fn layouter_keeps_every_character_and_paints_backgrounds() {
     assert!(
         job.sections
             .iter()
-            .any(|s| s.format.background == scriptcast_ui::theme::DANGER_PILL)
+            .any(|s| s.format.background == scriptcast_ui::theme::danger_pill())
     );
     let raw = tags::layout(text, &registry, true, 300.0);
     assert_eq!(raw.text, text);

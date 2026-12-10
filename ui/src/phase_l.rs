@@ -252,11 +252,11 @@ impl Browser {
         let mut create_toml = false;
         let ctx = ui.ctx().clone();
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, t::BG_WINDOW);
+        ui.painter().rect_filled(rect, 0.0, t::bg_window());
         let header =
             egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), t::EPISODE_HEADER_HEIGHT));
         self.project_header(
-            &mut crate::view::region(ui, "project_header", header, t::BG_SURFACE),
+            &mut crate::view::region(ui, "project_header", header, t::bg_surface()),
             true,
         );
         let body = crate::view::inset(
@@ -277,13 +277,13 @@ impl Browser {
                 for recent in &self.preferences.recent_projects {
                     let selected = self.project.root.as_ref() == Some(&recent.root);
                     let fill = if selected {
-                        t::BG_SELECTED
+                        t::bg_selected()
                     } else {
-                        t::BG_RAISED
+                        t::bg_raised()
                     };
                     egui::Frame::new()
                         .fill(fill)
-                        .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                        .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                         .corner_radius(t::RADIUS_CARD)
                         .inner_margin(t::SPACE_8)
                         .show(ui, |ui| {
@@ -291,7 +291,7 @@ impl Browser {
                             if ui
                                 .selectable_label(
                                     selected,
-                                    t::text(&recent.name, t::BODY, t::TEXT_PRIMARY),
+                                    t::text(&recent.name, t::BODY, t::text_primary()),
                                 )
                                 .clicked()
                             {
@@ -300,7 +300,7 @@ impl Browser {
                             ui.label(t::text(
                                 recent.root.display().to_string(),
                                 t::CAPTION,
-                                t::TEXT_MUTED,
+                                t::text_muted(),
                             ));
                             let date = chrono::DateTime::from_timestamp(recent.opened as i64, 0)
                                 .map(|d| {
@@ -312,7 +312,7 @@ impl Browser {
                             ui.label(t::text(
                                 format!("Last opened · {date}"),
                                 t::CAPTION,
-                                t::TEXT_MUTED,
+                                t::text_muted(),
                             ));
                         });
                     ui.add_space(t::SPACE_8);
@@ -328,20 +328,20 @@ impl Browser {
             .is_some_and(|s| s.report.toml.missing)
         {
             egui::Frame::new()
-                .fill(t::BG_RAISED)
-                .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                .fill(t::bg_raised())
+                .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                 .corner_radius(t::RADIUS_CARD)
                 .inner_margin(t::SPACE_12)
                 .show(&mut left, |ui| {
                     ui.label(t::text(
                         "Not a scriptCast project",
                         t::BODY,
-                        t::TEXT_PRIMARY,
+                        t::text_primary(),
                     ));
                     ui.label(t::text(
                         "This folder has no scriptcast.toml.",
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                     if t::primary_button(ui, "Create scriptcast.toml here", None, true).clicked() {
                         create_toml = true;
@@ -352,11 +352,11 @@ impl Browser {
         right.label(t::heading("Episodes", t::SECTION_TITLE));
         if self.project.pending.is_some() {
             right.spinner();
-            right.label(t::text("Loading project…", t::BODY, t::TEXT_MUTED));
+            right.label(t::text("Loading project…", t::BODY, t::text_muted()));
         }
         let mut install_tools = false;
         for error in &self.project.error {
-            right.label(t::text(error, t::CAPTION, t::STATUS_FAILED));
+            right.label(t::text(error, t::CAPTION, t::status_failed()));
             install_tools |= right.button("Install scriptCast tools…").clicked();
         }
         if install_tools { self.open_installer(); }
@@ -374,7 +374,7 @@ impl Browser {
                     );
                     if self.project.selected == Some(index) {
                         ui.painter()
-                            .rect_filled(rect, t::RADIUS_CONTROL, t::BG_SELECTED);
+                            .rect_filled(rect, t::RADIUS_CONTROL, t::bg_selected());
                     }
                     if response.clicked() {
                         self.project.selected = Some(index);
@@ -392,12 +392,12 @@ impl Browser {
         right.label(t::text(
             "Double-click an episode row to open it.",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
         if let Some(row) = self.project.selected.and_then(|i| self.project.rows.get(i)) {
             egui::Frame::new()
-                .fill(t::BG_RAISED)
-                .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                .fill(t::bg_raised())
+                .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                 .corner_radius(t::RADIUS_CARD)
                 .inner_margin(t::SPACE_12)
                 .show(&mut right, |ui| {
@@ -405,9 +405,9 @@ impl Browser {
                     ui.label(t::text(
                         row.script.display().to_string(),
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
-                    ui.label(t::text(&row.verification, t::BODY, t::TEXT_PRIMARY));
+                    ui.label(t::text(&row.verification, t::BODY, t::text_primary()));
                     status_chip(ui, row.status);
                 });
         }
@@ -450,7 +450,7 @@ impl Browser {
             row.label(t::text(
                 root.display().to_string(),
                 t::CAPTION,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
         }
         let rest = row.available_rect_before_wrap();
@@ -486,18 +486,18 @@ impl Browser {
 
 fn bordered_panel(ui: &mut Ui, id: &str, rect: egui::Rect) -> Ui {
     ui.painter()
-        .rect_filled(rect, t::RADIUS_CARD, t::BG_SURFACE);
+        .rect_filled(rect, t::RADIUS_CARD, t::bg_surface());
     ui.painter().rect_stroke(
         rect,
         t::RADIUS_CARD,
-        egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+        egui::Stroke::new(t::BORDER, t::border_default()),
         egui::StrokeKind::Inside,
     );
     let mut panel = crate::view::region(
         ui,
         id,
         crate::view::inset(rect, t::SPACE_12, t::SPACE_12),
-        t::BG_SURFACE,
+        t::bg_surface(),
     );
     panel.set_width(panel.available_width());
     panel
@@ -518,7 +518,7 @@ fn episode_header_row(ui: &mut Ui) {
     ];
     for (index, label) in labels.iter().enumerate() {
         let cell = column_rect(rect, index, &t::PROJECT_EPISODE_SPLIT);
-        crate::view::line(ui, cell, label, t::font(t::CAPTION), t::TEXT_MUTED);
+        crate::view::line(ui, cell, label, t::font(t::CAPTION), t::text_muted());
     }
 }
 fn paint_episode_row(ui: &Ui, rect: egui::Rect, row: &scriptcast_ui::project::ProjectEpisode) {
@@ -547,11 +547,11 @@ fn paint_episode_row(ui: &Ui, rect: egui::Rect, row: &scriptcast_ui::project::Pr
     for (index, value) in values.iter().enumerate() {
         let cell = column_rect(rect, index, &t::PROJECT_EPISODE_SPLIT);
         let first = value.lines().next().unwrap_or("");
-        crate::view::line(ui, cell, first, t::font(t::BODY), t::TEXT_PRIMARY);
+        crate::view::line(ui, cell, first, t::font(t::BODY), t::text_primary());
         if let Some(second) = value.lines().nth(1) {
             let below =
                 egui::Rect::from_min_max(egui::pos2(cell.left(), cell.center().y), cell.max);
-            crate::view::line(ui, below, second, t::font(t::CAPTION), t::TEXT_MUTED);
+            crate::view::line(ui, below, second, t::font(t::CAPTION), t::text_muted());
         }
     }
     let chip = column_rect(rect, 6, &t::PROJECT_EPISODE_SPLIT);
@@ -576,9 +576,9 @@ fn column_rect(rect: egui::Rect, index: usize, fractions: &[f32]) -> egui::Rect 
 }
 fn paint_status_chip(ui: &Ui, rect: egui::Rect, status: scriptcast_ui::project::EpisodeStatus) {
     let (fill, colour) = match status {
-        scriptcast_ui::project::EpisodeStatus::Rendered => (t::BG_CONTROL, t::STATUS_PASSED),
-        scriptcast_ui::project::EpisodeStatus::Interrupted => (t::BG_DANGER, t::STATUS_FAILED),
-        scriptcast_ui::project::EpisodeStatus::NotRendered => (t::BG_CONTROL, t::TEXT_MUTED),
+        scriptcast_ui::project::EpisodeStatus::Rendered => (t::bg_control(), t::status_passed()),
+        scriptcast_ui::project::EpisodeStatus::Interrupted => (t::bg_danger(), t::status_failed()),
+        scriptcast_ui::project::EpisodeStatus::NotRendered => (t::bg_control(), t::text_muted()),
     };
     let galley =
         ui.painter()
@@ -601,7 +601,7 @@ fn status_chip(ui: &mut Ui, status: scriptcast_ui::project::EpisodeStatus) {
     let galley = ui.painter().layout_no_wrap(
         status.label().to_owned(),
         t::font(t::CAPTION),
-        t::TEXT_PRIMARY,
+        t::text_primary(),
     );
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(galley.size().x + t::SPACE_8 * 2.0, t::INLINE_BUTTON_HEIGHT),
@@ -651,13 +651,13 @@ fn field_label(key: &str) -> &'static str {
 }
 fn engine_chip_style(engine: &str) -> (&'static str, egui::Color32, egui::Color32) {
     match engine {
-        "omnivoice" => ("OmniVoice", t::accent(), t::ON_ACCENT),
-        "archive" => ("archive", t::BG_CONTROL, t::TEXT_MUTED),
-        "kokoro" | "mlx_kokoro" => ("Kokoro", t::BG_CONTROL, t::TEXT_PRIMARY),
-        "mlx_chatterbox" => ("Chatterbox", t::BG_CONTROL, t::TEXT_PRIMARY),
-        "tone" => ("Tone", t::BG_CONTROL, t::TEXT_PRIMARY),
-        "elevenlabs" => ("ElevenLabs", t::BG_CONTROL, t::TEXT_PRIMARY),
-        _ => ("engine", t::BG_CONTROL, t::TEXT_MUTED),
+        "omnivoice" => ("OmniVoice", t::accent(), t::on_accent()),
+        "archive" => ("archive", t::bg_control(), t::text_muted()),
+        "kokoro" | "mlx_kokoro" => ("Kokoro", t::bg_control(), t::text_primary()),
+        "mlx_chatterbox" => ("Chatterbox", t::bg_control(), t::text_primary()),
+        "tone" => ("Tone", t::bg_control(), t::text_primary()),
+        "elevenlabs" => ("ElevenLabs", t::bg_control(), t::text_primary()),
+        _ => ("engine", t::bg_control(), t::text_muted()),
     }
 }
 fn engine_combo_label(engine: &str) -> &str {
@@ -678,7 +678,7 @@ fn paint_speaker_row(
         .circle_filled(dot, t::SPACE_4, t::speaker_colour(index));
     let count_galley =
         ui.painter()
-            .layout_no_wrap(count.to_string(), t::font(t::CAPTION), t::TEXT_MUTED);
+            .layout_no_wrap(count.to_string(), t::font(t::CAPTION), t::text_muted());
     let count_rect = egui::Rect::from_min_size(
         egui::pos2(
             row.right() - t::SPACE_8 - count_galley.size().x,
@@ -687,7 +687,7 @@ fn paint_speaker_row(
         count_galley.size(),
     );
     ui.painter()
-        .galley(count_rect.min, count_galley, t::TEXT_MUTED);
+        .galley(count_rect.min, count_galley, t::text_muted());
     let (label, fill, colour) = engine_chip_style(engine);
     let chip_galley = ui
         .painter()
@@ -717,7 +717,7 @@ fn paint_speaker_row(
         ui.painter().circle_filled(
             egui::pos2(chip_rect.right() + t::SPACE_8, row.center().y),
             t::SPACE_4,
-            t::STATUS_FAILED,
+            t::status_failed(),
         );
     }
     let name_left = dot.x + t::SPACE_8;
@@ -725,7 +725,7 @@ fn paint_speaker_row(
         egui::pos2(name_left, row.top()),
         egui::pos2((chip_rect.left() - t::SPACE_8).max(name_left), row.bottom()),
     );
-    crate::view::line(ui, name_rect, name, t::font(t::BODY), t::TEXT_PRIMARY);
+    crate::view::line(ui, name_rect, name, t::font(t::BODY), t::text_primary());
     (name_rect, chip_rect)
 }
 fn speed_slider(ui: &mut Ui, fields: &mut serde_json::Map<String, serde_json::Value>) {
@@ -734,9 +734,9 @@ fn speed_slider(ui: &mut Ui, fields: &mut serde_json::Map<String, serde_json::Va
         egui::vec2(width, t::BUTTON_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            ui.label(t::text(field_label("speed"), t::BODY, t::TEXT_PRIMARY));
+            ui.label(t::text(field_label("speed"), t::BODY, t::text_primary()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(t::text("1.0 · default", t::CAPTION, t::TEXT_MUTED));
+                ui.label(t::text("1.0 · default", t::CAPTION, t::text_muted()));
             });
         },
     );
@@ -757,15 +757,15 @@ fn speed_slider(ui: &mut Ui, fields: &mut serde_json::Map<String, serde_json::Va
         egui::vec2(track, t::BUTTON_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            ui.label(t::text("0.5", t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text("0.5", t::CAPTION, t::text_muted()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(t::text("1.5", t::CAPTION, t::TEXT_MUTED));
+                ui.label(t::text("1.5", t::CAPTION, t::text_muted()));
             });
         },
     );
 }
 fn text_field(ui: &mut Ui, fields: &mut serde_json::Map<String, serde_json::Value>, key: &str) {
-    ui.label(t::text(field_label(key), t::BODY, t::TEXT_PRIMARY));
+    ui.label(t::text(field_label(key), t::BODY, t::text_primary()));
     let mut value = fields
         .get(key)
         .and_then(serde_json::Value::as_str)
@@ -787,7 +787,7 @@ fn number_field(
     default: f64,
 ) {
     ui.horizontal(|ui| {
-        ui.label(t::text(field_label(key), t::BODY, t::TEXT_PRIMARY));
+        ui.label(t::text(field_label(key), t::BODY, t::text_primary()));
         let mut number = fields
             .get(key)
             .and_then(serde_json::Value::as_f64)
@@ -838,18 +838,18 @@ impl Browser {
         let mut selected = self.project.select_id.clone();
         let mut draft = self.project.draft.take();
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, t::BG_WINDOW);
+        ui.painter().rect_filled(rect, 0.0, t::bg_window());
         let header =
             egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), t::EPISODE_HEADER_HEIGHT));
         self.project_header(
-            &mut crate::view::region(ui, "data_header", header, t::BG_SURFACE),
+            &mut crate::view::region(ui, "data_header", header, t::bg_surface()),
             false,
         );
         let tab_bar = egui::Rect::from_min_size(
             header.left_bottom(),
             egui::vec2(rect.width(), t::FILTER_BAR_HEIGHT),
         );
-        let mut tabs = crate::view::region(ui, "data_tabs", tab_bar, t::BG_WINDOW);
+        let mut tabs = crate::view::region(ui, "data_tabs", tab_bar, t::bg_window());
         tabs.horizontal(|ui| {
             ui.add_space(t::SPACE_16);
             for (key, label) in [
@@ -864,15 +864,15 @@ impl Browser {
                     label,
                     t::BUTTON,
                     if active {
-                        t::ON_ACCENT
+                        t::on_accent()
                     } else {
-                        t::TEXT_PRIMARY
+                        t::text_primary()
                     },
                 );
                 if ui
                     .add(
                         egui::Button::new(text)
-                            .fill(if active { t::accent() } else { t::BG_CONTROL })
+                            .fill(if active { t::accent() } else { t::bg_control() })
                             .corner_radius(t::RADIUS_CONTROL),
                     )
                     .clicked()
@@ -897,13 +897,13 @@ impl Browser {
             ui,
             "data_body",
             crate::view::inset(content, t::SPACE_16, t::SPACE_12),
-            t::BG_WINDOW,
+            t::bg_window(),
         );
         {
             let ui = &mut content_ui;
             let mut install_tools = false;
             for message in &self.project.error {
-                ui.colored_label(t::STATUS_FAILED, message);
+                ui.colored_label(t::status_failed(), message);
                 install_tools |= ui.button("Install scriptCast tools…").clicked();
             }
             if install_tools { self.open_installer(); }
@@ -923,7 +923,7 @@ impl Browser {
             let report = draft.as_mut();
             if let Some(report) = report {
                 for message in &report.section(&tab).problems {
-                    ui.colored_label(t::STATUS_FAILED, message);
+                    ui.colored_label(t::status_failed(), message);
                 }
                 if self.project.saving.is_some() {
                     ui.disable();
@@ -940,13 +940,13 @@ impl Browser {
                                 ui.label(t::text(
                                     "These hearings count as a match in every turn of the project.",
                                     t::CAPTION,
-                                    t::TEXT_MUTED,
+                                    t::text_muted(),
                                 ));
                                 ui.horizontal(|ui| {
                                     for label in
                                         ["Script word", "Heard as", "Review date", "Review risk"]
                                     {
-                                        ui.label(t::text(label, t::CAPTION, t::TEXT_MUTED));
+                                        ui.label(t::text(label, t::CAPTION, t::text_muted()));
                                     }
                                 });
                                 for entry in &mut report.accepted_hearings.entries {
@@ -960,24 +960,24 @@ impl Browser {
                                         heard.retain(|hearing| {
                                             let mut delete = false;
                                             ui.horizontal(|ui| {
-                                                ui.label(t::text(&word, t::BODY, t::TEXT_PRIMARY));
+                                                ui.label(t::text(&word, t::BODY, t::text_primary()));
                                                 ui.label(t::text(
                                                     hearing.as_str().unwrap_or(""),
                                                     t::BODY,
-                                                    t::TEXT_PRIMARY,
+                                                    t::text_primary(),
                                                 ));
-                                                ui.label(t::text(&date, t::BODY, t::TEXT_MUTED));
+                                                ui.label(t::text(&date, t::BODY, t::text_muted()));
                                                 if risky {
                                                     ui.label(t::text(
                                                         "Common word",
                                                         t::CAPTION,
-                                                        t::STATUS_FAILED,
+                                                        t::status_failed(),
                                                     ));
                                                 } else {
                                                     ui.label(t::text(
                                                         "Reviewed",
                                                         t::CAPTION,
-                                                        t::TEXT_MUTED,
+                                                        t::text_muted(),
                                                     ));
                                                 }
                                                 ui.with_layout(
@@ -990,12 +990,12 @@ impl Browser {
                                                                 egui::Button::new(t::text(
                                                                     "Delete",
                                                                     t::BUTTON,
-                                                                    t::STATUS_FAILED,
+                                                                    t::status_failed(),
                                                                 ))
-                                                                .fill(t::BG_WINDOW)
+                                                                .fill(t::bg_window())
                                                                 .stroke(egui::Stroke::new(
                                                                     t::BORDER,
-                                                                    t::STATUS_FAILED,
+                                                                    t::status_failed(),
                                                                 )),
                                                             )
                                                             .clicked();
@@ -1028,17 +1028,17 @@ impl Browser {
                                                     ui.label(t::text(
                                                         "Reading key",
                                                         t::CAPTION,
-                                                        t::TEXT_MUTED,
+                                                        t::text_muted(),
                                                     ));
                                                     ui.label(t::text(
                                                         "Spoken as",
                                                         t::CAPTION,
-                                                        t::TEXT_MUTED,
+                                                        t::text_muted(),
                                                     ));
                                                     ui.label(t::text(
                                                         "",
                                                         t::CAPTION,
-                                                        t::TEXT_MUTED,
+                                                        t::text_muted(),
                                                     ));
                                                     ui.end_row();
                                                     for (key, value) in readings.clone() {
@@ -1060,7 +1060,7 @@ impl Browser {
                                                             && readings.contains_key(&next_key)
                                                         {
                                                             ui.colored_label(
-                                                                t::STATUS_FAILED,
+                                                                t::status_failed(),
                                                                 "Reading already exists.",
                                                             );
                                                         } else if renamed || edited {
@@ -1125,7 +1125,7 @@ impl Browser {
                 .as_ref()
                 .is_some_and(|s| s.report.section(&tab) != report.section(&tab))
         });
-        let mut footer_ui = crate::view::region(ui, "data_footer", footer, t::BG_SURFACE);
+        let mut footer_ui = crate::view::region(ui, "data_footer", footer, t::bg_surface());
         if self.phase_m_replaces(&tab) {
             self.project.draft = draft;
             self.phase_m_footer(&mut footer_ui);
@@ -1136,10 +1136,10 @@ impl Browser {
                 ui.label(t::text(
                     "Comments in the file are kept.",
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
                 if let Some(reason) = &reason {
-                    ui.label(t::text(reason, t::CAPTION, t::STATUS_FAILED));
+                    ui.label(t::text(reason, t::CAPTION, t::status_failed()));
                 }
                 if self.project.stale
                     && t::secondary_button(ui, "Reload from disk", None, true).clicked()
@@ -1213,7 +1213,7 @@ impl Browser {
                         report.voices.speakers.len()
                     ),
                     t::BODY,
-                    t::TEXT_PRIMARY,
+                    t::text_primary(),
                 ));
                 self.project.speaker_rows.clear();
                 for (index, speaker) in report.voices.speakers.iter().enumerate() {
@@ -1242,7 +1242,7 @@ impl Browser {
                     if selected == id {
                         columns[0]
                             .painter()
-                            .rect_filled(rect, t::RADIUS_CONTROL, t::BG_SELECTED);
+                            .rect_filled(rect, t::RADIUS_CONTROL, t::bg_selected());
                     }
                     if response.clicked() {
                         *selected = id.into();
@@ -1321,7 +1321,7 @@ impl Browser {
                         ui.label(t::text(
                             format!("Id · {selected}"),
                             t::BODY,
-                            t::TEXT_PRIMARY,
+                            t::text_primary(),
                         ));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if t::secondary_button(ui, "Rename…", None, true).clicked() {
@@ -1373,7 +1373,7 @@ impl Browser {
                         continue;
                     }
                     if *key == "reference_audio" {
-                        ui.label(t::text(field_label(key), t::BODY, t::TEXT_PRIMARY));
+                        ui.label(t::text(field_label(key), t::BODY, t::text_primary()));
                         let mut value = fields
                             .get(*key)
                             .and_then(serde_json::Value::as_str)
@@ -1387,7 +1387,7 @@ impl Browser {
                             egui::Layout::right_to_left(egui::Align::Center),
                             |ui| {
                                 if let Some(duration) = duration {
-                                    ui.label(t::text(duration, t::CAPTION, t::TEXT_MUTED));
+                                    ui.label(t::text(duration, t::CAPTION, t::text_muted()));
                                 }
                                 if ui
                                     .add_enabled(path.is_file(), egui::Button::new("Play"))
@@ -1433,7 +1433,7 @@ impl Browser {
                             ui.label(t::text(
                                 format!("Cannot decode reference audio: {error}"),
                                 t::CAPTION,
-                                t::STATUS_FAILED,
+                                t::status_failed(),
                             ));
                         }
                     } else if *key == "speed" {
@@ -1447,7 +1447,7 @@ impl Browser {
                         }
                     }
                     if let Some(error) = project::required_errors(fields).get(*key) {
-                        ui.colored_label(t::STATUS_FAILED, error);
+                        ui.colored_label(t::status_failed(), error);
                     }
                 }
                 if engine == "omnivoice" {
@@ -1500,7 +1500,7 @@ impl Browser {
                             clip_column(header, index),
                             label,
                             t::font(t::CAPTION),
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         );
                     }
                     for clip in &report.clips.clips {
@@ -1515,7 +1515,7 @@ impl Browser {
                         );
                         if selected == id {
                             ui.painter()
-                                .rect_filled(rect, t::RADIUS_CONTROL, t::BG_SELECTED);
+                                .rect_filled(rect, t::RADIUS_CONTROL, t::bg_selected());
                         }
                         if response.clicked() {
                             *selected = id.into();
@@ -1533,9 +1533,9 @@ impl Browser {
                         ];
                         for (index, value) in cells.iter().enumerate() {
                             let colour = if index == 1 && missing {
-                                t::STATUS_FAILED
+                                t::status_failed()
                             } else {
-                                t::TEXT_PRIMARY
+                                t::text_primary()
                             };
                             crate::view::line(
                                 ui,
@@ -1556,7 +1556,7 @@ impl Browser {
                                 below,
                                 "Missing source",
                                 t::font(t::CAPTION),
-                                t::STATUS_FAILED,
+                                t::status_failed(),
                             );
                         }
                         let play = clip_column(rect, 6);
@@ -1589,7 +1589,7 @@ impl Browser {
                 ui.label(t::text(
                     clip["source"].as_str().unwrap_or(""),
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
                 let source = clip["fields"]
                     .get("source")
@@ -1648,14 +1648,14 @@ impl Browser {
                 self.media_play_button(ui, &path, start, Some(end));
                 if start < 0.0 || end <= start {
                     ui.colored_label(
-                        t::STATUS_FAILED,
+                        t::status_failed(),
                         "End must be after start; start must be nonnegative.",
                     );
                 }
-                ui.label(t::text("Used in:", t::BODY, t::TEXT_PRIMARY));
+                ui.label(t::text("Used in:", t::BODY, t::text_primary()));
                 let uses = self.clip_usages(selected);
                 egui::Frame::new()
-                    .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                    .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                     .corner_radius(t::RADIUS_CONTROL)
                     .inner_margin(t::SPACE_8)
                     .show(ui, |ui| {
@@ -1663,11 +1663,11 @@ impl Browser {
                             ui.label(t::text(
                                 "Open an episode to see its clip turns.",
                                 t::CAPTION,
-                                t::TEXT_MUTED,
+                                t::text_muted(),
                             ));
                         }
                         for line in uses {
-                            ui.label(t::text(line, t::BODY, t::TEXT_PRIMARY));
+                            ui.label(t::text(line, t::BODY, t::text_primary()));
                         }
                     });
             }
@@ -1825,7 +1825,7 @@ pub(crate) fn tool_footer(ui: &mut Ui, status: &str, primary: &str, enabled: boo
     let mut go = false;
     ui.horizontal(|ui| {
         ui.add_space(t::SPACE_16);
-        ui.label(t::text(status, t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text(status, t::CAPTION, t::text_muted()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             go = t::primary_button(ui, primary, None, enabled).clicked();
             cancel = t::secondary_button(ui, "Cancel", None, true).clicked();
@@ -2011,7 +2011,7 @@ impl Browser {
             egui::Sense::hover(),
         );
         ui.painter()
-            .rect_filled(rect, t::RADIUS_CONTROL, t::BG_CONTROL);
+            .rect_filled(rect, t::RADIUS_CONTROL, t::bg_control());
         let bars = scriptcast_ui::waveform::bars(
             envelope,
             (rect.width() / (t::WAVE_BAR + t::WAVE_GAP)) as usize,
@@ -2024,7 +2024,7 @@ impl Browser {
                     egui::pos2(x, rect.center().y - half),
                     egui::pos2(x, rect.center().y + half),
                 ],
-                egui::Stroke::new(t::WAVE_BAR, t::TEXT_MUTED),
+                egui::Stroke::new(t::WAVE_BAR, t::text_muted()),
             );
         }
         let x_at = |time: f64| {
@@ -2106,7 +2106,7 @@ impl Browser {
                 let duplicate = self.project.draft.as_ref().is_some_and(|r| r.voices.speakers.iter()
                     .any(|s| s["id"].as_str() == Some(&target)));
                 let valid = !target.trim().is_empty() && !duplicate;
-                if duplicate { ui.colored_label(t::STATUS_FAILED, "This id is already in use."); }
+                if duplicate { ui.colored_label(t::status_failed(), "This id is already in use."); }
                 self.project.rename = Some((id.clone(), target.clone()));
                 ui.horizontal(|ui| {
                     if ui.add_enabled(valid, egui::Button::new("Rename")).clicked() {
@@ -2141,7 +2141,7 @@ fn toml_fields(ui: &mut Ui, report: &mut Report) {
                 }
             });
         } else {
-            ui.label(t::text(field_label(key), t::BODY, t::TEXT_PRIMARY));
+            ui.label(t::text(field_label(key), t::BODY, t::text_primary()));
             let mut value = report
                 .toml
                 .values
@@ -2191,7 +2191,7 @@ impl Browser {
             ui.label(report.root.display().to_string());
             toml_fields(ui, &mut report);
             for error in &self.project.error {
-                ui.colored_label(t::STATUS_FAILED, error);
+                ui.colored_label(t::status_failed(), error);
             }
             if let Some(snapshot) = &self.project.snapshot {
                 let changed = snapshot.report.toml != report.toml;
@@ -2211,7 +2211,7 @@ impl Browser {
                     }
                 });
                 if let Some(reason) = reason {
-                    ui.colored_label(t::STATUS_FAILED, reason);
+                    ui.colored_label(t::status_failed(), reason);
                 }
             }
         });

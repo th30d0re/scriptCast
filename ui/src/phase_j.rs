@@ -80,11 +80,11 @@ pub fn reveal(path: &Path) {
 }
 fn modal(id: &str) -> egui::Modal {
     egui::Modal::new(egui::Id::new(id))
-        .backdrop_color(t::BG_SCRIM)
+        .backdrop_color(t::bg_scrim())
         .frame(
             egui::Frame::new()
-                .fill(t::BG_RAISED)
-                .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                .fill(t::bg_raised())
+                .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                 .corner_radius(t::RADIUS_DIALOG as u8)
                 .inner_margin(t::DIALOG_PADDING),
         )
@@ -93,13 +93,13 @@ fn paint_well(ui: &Ui, rect: egui::Rect) {
     ui.painter().rect(
         rect,
         t::RADIUS_CONTROL,
-        t::BG_CONTROL,
-        egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+        t::bg_control(),
+        egui::Stroke::new(t::BORDER, t::border_default()),
         egui::StrokeKind::Inside,
     );
 }
 fn path_field(ui: &mut Ui, label: &str, value: &mut String, folder: bool) -> bool {
-    ui.label(t::text(label, t::CAPTION, t::TEXT_MUTED));
+    ui.label(t::text(label, t::CAPTION, t::text_muted()));
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), t::BUTTON_HEIGHT),
         egui::Sense::hover(),
@@ -211,13 +211,13 @@ fn switch_toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
         *on = !*on;
         response.mark_changed();
     }
-    let track = if *on { t::accent() } else { t::BG_CONTROL };
+    let track = if *on { t::accent() } else { t::bg_control() };
     ui.painter()
         .rect_filled(rect, t::SWITCH_HEIGHT / 2.0, track);
     ui.painter().rect_stroke(
         rect,
         t::SWITCH_HEIGHT / 2.0,
-        egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+        egui::Stroke::new(t::BORDER, t::border_default()),
         egui::StrokeKind::Inside,
     );
     let knob = t::SWITCH_HEIGHT - t::SPACE_4;
@@ -227,7 +227,7 @@ fn switch_toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
         rect.left() + t::SPACE_2 + knob / 2.0
     };
     ui.painter()
-        .circle_filled(egui::pos2(x, rect.center().y), knob / 2.0, t::TEXT_PRIMARY);
+        .circle_filled(egui::pos2(x, rect.center().y), knob / 2.0, t::text_primary());
     response
 }
 fn danger_outline(ui: &mut Ui, label: &str) -> egui::Response {
@@ -235,10 +235,10 @@ fn danger_outline(ui: &mut Ui, label: &str) -> egui::Response {
         egui::Button::new(
             egui::RichText::new(label)
                 .font(t::bold(t::BUTTON))
-                .color(t::STATUS_FAILED),
+                .color(t::status_failed()),
         )
         .fill(egui::Color32::TRANSPARENT)
-        .stroke(egui::Stroke::new(t::BORDER, t::STATUS_FAILED))
+        .stroke(egui::Stroke::new(t::BORDER, t::status_failed()))
         .corner_radius(t::RADIUS_CONTROL as u8)
         .min_size(egui::vec2(0.0, t::BUTTON_HEIGHT)),
     )
@@ -267,7 +267,7 @@ fn hline(ui: &mut Ui) {
     ui.painter().hline(
         rect.x_range(),
         rect.center().y,
-        egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+        egui::Stroke::new(t::BORDER, t::border_default()),
     );
 }
 fn render_block_reason(preview: Option<&Preview>, valid: bool) -> Option<String> {
@@ -298,14 +298,14 @@ fn warning_rows(ui: &mut Ui, preview: &Preview, voices: &str, script: &str) {
     for warning in &preview.warnings {
         let blocking = warning.blocking;
         let fill = if blocking {
-            t::BG_DANGER_ROW
+            t::bg_danger_row()
         } else {
-            t::BG_SURFACE
+            t::bg_surface()
         };
         let stroke = if blocking {
-            t::STATUS_FAILED
+            t::status_failed()
         } else {
-            t::BORDER_DEFAULT
+            t::border_default()
         };
         let message = warning.message.clone();
         let kind = warning.kind.clone();
@@ -319,9 +319,9 @@ fn warning_rows(ui: &mut Ui, preview: &Preview, voices: &str, script: &str) {
                             &message,
                             t::BODY,
                             if blocking {
-                                t::STATUS_FAILED
+                                t::status_failed()
                             } else {
-                                t::TEXT_PRIMARY
+                                t::text_primary()
                             },
                         ))
                         .wrap(),
@@ -401,7 +401,7 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(turns_w);
-            span(ui, full_frame(t::BG_SURFACE, t::BORDER_DEFAULT), |ui| {
+            span(ui, full_frame(t::bg_surface(), t::border_default()), |ui| {
                 right_row(
                     ui,
                     |ui| {
@@ -411,7 +411,7 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
                         ui.label(t::text(
                             format!("First {shown} of {}", preview.turns.len()),
                             t::CAPTION,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                     },
                 );
@@ -420,10 +420,10 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
                     row_h,
                     None,
                     &[
-                        ("Turn", false, t::TEXT_MUTED),
-                        ("Time · planned", false, t::TEXT_MUTED),
-                        ("Speaker", false, t::TEXT_MUTED),
-                        ("First words", false, t::TEXT_MUTED),
+                        ("Turn", false, t::text_muted()),
+                        ("Time · planned", false, t::text_muted()),
+                        ("Speaker", false, t::text_muted()),
+                        ("First words", false, t::text_muted()),
                     ],
                 );
                 egui::ScrollArea::vertical()
@@ -438,12 +438,12 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
                             data_row(
                                 ui,
                                 row_h,
-                                (i % 2 == 1).then_some(t::BG_WINDOW),
+                                (i % 2 == 1).then_some(t::bg_window()),
                                 &[
-                                    (&index, false, t::TEXT_PRIMARY),
-                                    (&time, false, t::TEXT_MUTED),
-                                    (&turn.speaker_name, false, t::TEXT_PRIMARY),
-                                    (&turn.first_words, false, t::TEXT_PRIMARY),
+                                    (&index, false, t::text_primary()),
+                                    (&time, false, t::text_muted()),
+                                    (&turn.speaker_name, false, t::text_primary()),
+                                    (&turn.first_words, false, t::text_primary()),
                                 ],
                             );
                         }
@@ -452,7 +452,7 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
         });
         ui.vertical(|ui| {
             ui.set_width(speakers_w);
-            span(ui, full_frame(t::BG_SURFACE, t::BORDER_DEFAULT), |ui| {
+            span(ui, full_frame(t::bg_surface(), t::border_default()), |ui| {
                 right_row(
                     ui,
                     |ui| {
@@ -462,7 +462,7 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
                         ui.label(t::text(
                             format!("{} voices", preview.speakers.len()),
                             t::CAPTION,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                     },
                 );
@@ -471,9 +471,9 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
                     row_h,
                     None,
                     &[
-                        ("Speaker", false, t::TEXT_MUTED),
-                        ("Engine", false, t::TEXT_MUTED),
-                        ("Turns", true, t::TEXT_MUTED),
+                        ("Speaker", false, t::text_muted()),
+                        ("Engine", false, t::text_muted()),
+                        ("Turns", true, t::text_muted()),
                     ],
                 );
                 let total: usize = preview.speakers.iter().map(|s| s.turns).sum();
@@ -499,17 +499,17 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
                             let turns = speaker.turns.to_string();
                             let engine = speaker.engine.as_deref().unwrap_or("Unassigned");
                             let color = if unknown {
-                                t::STATUS_FAILED
+                                t::status_failed()
                             } else {
-                                t::TEXT_PRIMARY
+                                t::text_primary()
                             };
                             data_row(
                                 ui,
                                 row_h,
                                 if unknown {
-                                    Some(t::BG_DANGER_ROW)
+                                    Some(t::bg_danger_row())
                                 } else if i % 2 == 1 {
-                                    Some(t::BG_WINDOW)
+                                    Some(t::bg_window())
                                 } else {
                                     None
                                 },
@@ -527,9 +527,9 @@ fn preview_panels(ui: &mut Ui, preview: &Preview) {
                     row_h,
                     None,
                     &[
-                        ("Total", false, t::TEXT_PRIMARY),
-                        ("", false, t::TEXT_PRIMARY),
-                        (total_label.as_str(), true, t::TEXT_PRIMARY),
+                        ("Total", false, t::text_primary()),
+                        ("", false, t::text_primary()),
+                        (total_label.as_str(), true, t::text_primary()),
                     ],
                 );
             });
@@ -609,16 +609,16 @@ fn step_look(query: StepQuery<'_>) -> StepLook {
 fn paint_step_status(ui: &mut Ui, look: StepLook) {
     match look {
         StepLook::Muted(text) => {
-            ui.label(t::text(text, t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text(text, t::CAPTION, t::text_muted()));
         }
         StepLook::Passed(text) => {
-            ui.label(t::text(text, t::CAPTION, t::STATUS_PASSED));
+            ui.label(t::text(text, t::CAPTION, t::status_passed()));
         }
         StepLook::Accent(text) => {
             ui.label(t::text(text, t::CAPTION, t::accent()));
         }
         StepLook::Failed(text) => {
-            ui.label(t::text(text, t::CAPTION, t::STATUS_FAILED));
+            ui.label(t::text(text, t::CAPTION, t::status_failed()));
         }
         StepLook::Verify { failing } => {
             let mut job = egui::text::LayoutJob::default();
@@ -628,7 +628,7 @@ fn paint_step_status(ui: &mut Ui, look: StepLook) {
                 0.0,
                 egui::TextFormat {
                     font_id: font.clone(),
-                    color: t::STATUS_PASSED,
+                    color: t::status_passed(),
                     ..Default::default()
                 },
             );
@@ -637,7 +637,7 @@ fn paint_step_status(ui: &mut Ui, look: StepLook) {
                 0.0,
                 egui::TextFormat {
                     font_id: font,
-                    color: t::STATUS_FAILED,
+                    color: t::status_failed(),
                     ..Default::default()
                 },
             );
@@ -648,7 +648,7 @@ fn paint_step_status(ui: &mut Ui, look: StepLook) {
 fn pipeline_banner(state: &State) -> Option<(&'static str, egui::Color32)> {
     match state {
         State::Running => Some(("Running", t::accent())),
-        State::RepairStopped | State::Failed(_) => Some(("Stopped", t::STATUS_FAILED)),
+        State::RepairStopped | State::Failed(_) => Some(("Stopped", t::status_failed())),
         State::Ready | State::Complete => None,
     }
 }
@@ -1261,7 +1261,7 @@ impl Browser {
                         ui.label(t::text(
                             format!("{turns} turns · {speakers} speakers · 48 kHz"),
                             t::CAPTION,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                     }
                 },
@@ -1274,12 +1274,12 @@ impl Browser {
                             path_field(ui, "Script file", &mut self.phase.options.script, false);
                     },
                     |ui: &mut Ui| {
-                        ui.label(t::text("Episode id", t::CAPTION, t::TEXT_MUTED));
+                        ui.label(t::text("Episode id", t::CAPTION, t::text_muted()));
                         text_well(ui, &mut self.phase.options.episode_id);
                         ui.label(t::text(
                             "From filename · editable",
                             t::CAPTION,
-                            t::TEXT_SUBTLE,
+                            t::text_subtle(),
                         ));
                     }
                 );
@@ -1297,7 +1297,7 @@ impl Browser {
                     ui.label(t::text(
                         "Preview result · planned timing, not measured audio",
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                 });
             });
@@ -1336,7 +1336,7 @@ impl Browser {
                 && self.phase.preview.as_ref().is_some_and(Preview::can_render)
                 && self.phase.dry_job.is_none();
             if let Some(error) = &self.phase.error {
-                ui.colored_label(t::STATUS_FAILED, error);
+                ui.colored_label(t::status_failed(), error);
             }
             let count = self.phase.preview.as_ref().map_or(0, |p| p.turns.len());
             let reason = if ready {
@@ -1349,7 +1349,7 @@ impl Browser {
                 |ui| {
                     if let Some(reason) = reason {
                         ui.add(
-                            egui::Label::new(t::text(reason, t::CAPTION, t::STATUS_FAILED)).wrap(),
+                            egui::Label::new(t::text(reason, t::CAPTION, t::status_failed())).wrap(),
                         );
                     }
                 },
@@ -1504,13 +1504,13 @@ impl Browser {
                         e.manifest.sample_rate / 1000
                     ),
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
             }
             ui.label(t::text(
                 "All six steps included. Toggles and settings are locked while the run is active.",
                 t::BODY,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
             for (i, step) in Step::ALL.iter().enumerate() {
                 if i > 0 {
@@ -1519,7 +1519,7 @@ impl Browser {
                 let active = self.phase.pipeline.current == Some(i);
                 egui::Frame::new()
                     .fill(if active {
-                        t::BG_SELECTED
+                        t::bg_selected()
                     } else {
                         egui::Color32::TRANSPARENT
                     })
@@ -1562,7 +1562,7 @@ impl Browser {
                                         "Export turn times, speakers and text as a searchable index.",
                                     ][i],
                                     t::CAPTION,
-                                    t::TEXT_MUTED,
+                                    t::text_muted(),
                                 ));
                                 if i == 2 {
                                     ui.add_enabled_ui(!locked, |ui| {
@@ -1578,7 +1578,7 @@ impl Browser {
                                                 ui.label(t::text(
                                                     "Locked for this run",
                                                     t::CAPTION,
-                                                    t::TEXT_MUTED,
+                                                    t::text_muted(),
                                                 ));
                                             }
                                         });
@@ -1612,14 +1612,14 @@ impl Browser {
                                         egui::vec2(slider_w, row_height(ui)),
                                         egui::Layout::left_to_right(egui::Align::Center),
                                         |ui| {
-                                            ui.label(t::text("0 ms", t::CAPTION, t::TEXT_MUTED));
+                                            ui.label(t::text("0 ms", t::CAPTION, t::text_muted()));
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(egui::Align::Center),
                                                 |ui| {
                                                     ui.label(t::text(
                                                         "1000 ms",
                                                         t::CAPTION,
-                                                        t::TEXT_MUTED,
+                                                        t::text_muted(),
                                                     ));
                                                 },
                                             );
@@ -1632,7 +1632,7 @@ impl Browser {
             }
             if self.phase.pipeline.state == State::RepairStopped {
                 ui.colored_label(
-                    t::STATUS_FAILED,
+                    t::status_failed(),
                     format!(
                         "Stopped: {} turns still fail after {} passes",
                         self.phase.pipeline.failing, self.phase.pipeline.max_passes
@@ -1644,13 +1644,13 @@ impl Browser {
                 });
             }
             if let State::Failed(message) = &self.phase.pipeline.state {
-                ui.colored_label(t::STATUS_FAILED, message);
+                ui.colored_label(t::status_failed(), message);
             }
             span(
                 ui,
-                full_frame(t::BG_WINDOW, t::BORDER_DEFAULT),
+                full_frame(t::bg_window(), t::border_default()),
                 |ui| {
-                    ui.label(t::text("Log · last 4 output lines", t::CAPTION, t::TEXT_MUTED));
+                    ui.label(t::text("Log · last 4 output lines", t::CAPTION, t::text_muted()));
                     for line in self
                         .jobs
                         .log
@@ -1662,7 +1662,7 @@ impl Browser {
                 },
             );
             if let Some(e) = &self.phase.error {
-                ui.colored_label(t::STATUS_FAILED, e);
+                ui.colored_label(t::status_failed(), e);
             }
             let running =
                 self.jobs.busy() || matches!(self.phase.pipeline.state, State::Running);
@@ -1673,7 +1673,7 @@ impl Browser {
                         egui::Label::new(t::text(
                             "Original audio kept in a checkpoint. Output replaced only after a safe write.",
                             t::CAPTION,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ))
                         .wrap(),
                     );
@@ -1743,7 +1743,7 @@ impl Browser {
                 );
                 ui.label(t::heading("A render is still running", t::STATE_TITLE));
             });
-            ui.add(egui::Label::new(t::text(body, t::BODY, t::TEXT_MUTED)).wrap());
+            ui.add(egui::Label::new(t::text(body, t::BODY, t::text_muted())).wrap());
             right_row(
                 ui,
                 |ui| {

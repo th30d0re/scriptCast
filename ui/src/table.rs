@@ -198,7 +198,7 @@ fn paint_clip_badge(ui: &Ui, rect: Rect, clip_id: &str) -> f32 {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let label = "Audio clip";
     let label_galley =
-        painter.layout_no_wrap(label.to_owned(), t::font(t::SECONDARY), t::TEXT_AUDIO_CLIP);
+        painter.layout_no_wrap(label.to_owned(), t::font(t::SECONDARY), t::text_audio_clip());
     let badge_w = t::AUDIO_CLIP_BADGE_PAD * 2.0
         + t::AUDIO_CLIP_ICON
         + t::AUDIO_CLIP_BADGE_GAP
@@ -208,8 +208,8 @@ fn paint_clip_badge(ui: &Ui, rect: Rect, clip_id: &str) -> f32 {
     painter.rect(
         badge,
         t::RADIUS_AUDIO_CLIP_BADGE,
-        t::BG_AUDIO_CLIP_BADGE,
-        egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+        t::bg_audio_clip_badge(),
+        egui::Stroke::new(t::BORDER, t::border_default()),
         egui::StrokeKind::Inside,
     );
     let icon = Rect::from_min_size(
@@ -226,16 +226,16 @@ fn paint_clip_badge(ui: &Ui, rect: Rect, clip_id: &str) -> f32 {
             badge.center().y - label_galley.size().y / 2.0,
         ),
         label_galley,
-        t::TEXT_AUDIO_CLIP,
+        t::text_audio_clip(),
     );
     let id_x = badge.right() + t::SPACE_8;
     if id_x < rect.right() {
         let id_galley =
-            painter.layout_no_wrap(clip_id.to_owned(), t::mono(t::NUMERIC), t::TEXT_MUTED);
+            painter.layout_no_wrap(clip_id.to_owned(), t::mono(t::NUMERIC), t::text_muted());
         painter.galley(
             pos2(id_x, badge.center().y - id_galley.size().y / 2.0),
             id_galley,
-            t::TEXT_MUTED,
+            t::text_muted(),
         );
     }
     badge_h
@@ -304,7 +304,7 @@ pub fn show(
             ui,
             "script_count_banner",
             banner.shrink(t::SPACE_8),
-            t::BG_RAISED,
+            t::bg_raised(),
         );
         banner_ui.label(t::text(
             "Turns were added or removed since render. Re-render to sync.",
@@ -316,7 +316,7 @@ pub fn show(
 
     let widths = ColumnWidths::measure(ui, episode);
     let head = Rect::from_min_size(area.min, vec2(area.width(), t::TABLE_HEADER_HEIGHT));
-    ui.painter().rect_filled(head, 0, t::BG_WINDOW);
+    ui.painter().rect_filled(head, 0, t::bg_window());
     for (rect, title) in columns(head, &widths).into_iter().zip([
         "Turn",
         "Time",
@@ -325,14 +325,14 @@ pub fn show(
         "Duration",
         "Verification",
     ]) {
-        view::line(ui, rect, title, t::bold(t::SECONDARY), t::TEXT_MUTED);
+        view::line(ui, rect, title, t::bold(t::SECONDARY), t::text_muted());
     }
     let footer = Rect::from_min_max(
         pos2(area.left(), area.bottom() - t::TABLE_HEADER_HEIGHT),
         area.right_bottom(),
     );
     let body = Rect::from_min_max(head.left_bottom(), footer.right_top());
-    let mut body_ui = view::region(ui, "turn_table", body, t::BG_SURFACE);
+    let mut body_ui = view::region(ui, "turn_table", body, t::bg_surface());
     body_ui.spacing_mut().item_spacing.y = 0.0;
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("turn_rows")
@@ -491,7 +491,7 @@ pub fn show(
                 );
                 draft_ui
                     .painter()
-                    .rect_filled(draft_rect, 0, t::BG_SELECTED);
+                    .rect_filled(draft_rect, 0, t::bg_selected());
                 crate::phase_k::new_editor(&mut draft_ui, editing, false);
                 Rect::from_min_max(pos2(row_rect.left(), draft_rect.bottom()), row_rect.max)
             } else {
@@ -518,11 +518,11 @@ pub fn show(
                 rect,
                 0,
                 if active {
-                    t::BG_SELECTED
+                    t::bg_selected()
                 } else if turn.verification == V::Failed {
-                    t::BG_DANGER_ROW
+                    t::bg_danger_row()
                 } else {
-                    t::BG_SURFACE
+                    t::bg_surface()
                 },
             );
             view::rule(ui, rect);
@@ -571,7 +571,7 @@ pub fn show(
                 if active || playing_row {
                     t::accent()
                 } else {
-                    t::TEXT_MUTED
+                    t::text_muted()
                 },
             );
             view::line(
@@ -579,7 +579,7 @@ pub fn show(
                 top_cells[1],
                 &view::time(turn.start_ms),
                 t::mono(t::NUMERIC),
-                t::TEXT_MUTED,
+                t::text_muted(),
             );
             view::line(
                 ui,
@@ -627,14 +627,14 @@ pub fn show(
                 top_cells[4],
                 &format!("{:.2} s", (turn.end_ms - turn.start_ms) as f64 / 1000.0),
                 t::mono(t::NUMERIC),
-                t::TEXT_MUTED,
+                t::text_muted(),
             );
             let (label, colour) = if progress.is_some_and(|p| p.current == Some(turn.index)) {
                 ("Rendering…", t::accent())
             } else if progress.is_some_and(|p| !p.completed.contains(&turn.index))
                 && turn.verification == V::MissingAudio
             {
-                ("Queued", t::TEXT_SUBTLE)
+                ("Queued", t::text_subtle())
             } else {
                 view::turn_verification(
                     turn.verification,
@@ -663,7 +663,7 @@ pub fn show(
                     0.0,
                     egui::TextFormat {
                         font_id: t::font(t::SECONDARY),
-                        color: t::TEXT_MUTED,
+                        color: t::text_muted(),
                         ..Default::default()
                     },
                 );
@@ -689,7 +689,7 @@ pub fn show(
                     pos2(cells[5].left(), top_cells[5].bottom() + t::SPACE_4),
                     vec2(cells[5].width().max(t::SPACE_16), t::INLINE_BUTTON_HEIGHT),
                 );
-                let button = egui::Button::new(t::text("Regenerate", t::CAPTION, t::TEXT_PRIMARY));
+                let button = egui::Button::new(t::text("Regenerate", t::CAPTION, t::text_primary()));
                 if ui.put(button_rect, button).clicked() {
                     edit_action = Some(editing::Action::Regenerate);
                 }
@@ -706,7 +706,7 @@ pub fn show(
             body.shrink(t::SPACE_16),
             "No turns match these filters.",
             t::font(t::BODY),
-            t::TEXT_MUTED,
+            t::text_muted(),
         );
     }
     let range = displayed;
@@ -737,7 +737,7 @@ pub fn show(
     let footer = footer.shrink2(vec2(t::SPACE_16, 0.0));
     let mut left = footer;
     left.max.x = footer.center().x;
-    view::line(ui, left, &summary, t::font(t::SECONDARY), t::TEXT_SUBTLE);
+    view::line(ui, left, &summary, t::font(t::SECONDARY), t::text_subtle());
     let right = Rect::from_min_max(pos2(footer.center().x, footer.top()), footer.max);
     let hint = if failed_only {
         episode
@@ -756,14 +756,14 @@ pub fn show(
     };
     let galley = ui
         .painter()
-        .layout_no_wrap(hint, t::font(t::SECONDARY), t::TEXT_SUBTLE);
+        .layout_no_wrap(hint, t::font(t::SECONDARY), t::text_subtle());
     ui.painter().galley(
         pos2(
             (right.right() - galley.size().x).max(right.left()),
             right.center().y - galley.size().y / 2.0,
         ),
         galley,
-        t::TEXT_SUBTLE,
+        t::text_subtle(),
     );
     (clicked, edit_action)
 }
