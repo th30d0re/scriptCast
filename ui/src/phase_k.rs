@@ -610,14 +610,7 @@ impl Browser {
                 MenuAction::Stress(index) => self.start_stress_check(index),
                 MenuAction::Stutter(index) => self.start_stutter_check(index),
                 MenuAction::Regenerate(index) => {
-                    let mut rows = self
-                        .editing
-                        .markers(self.episode.as_ref().map_or(0, |e| e.turns.len()))
-                        .unwrap_or_default();
-                    if !rows.contains(&index) {
-                        rows.push(index);
-                    }
-                    self.request_regenerate_edited(rows, ctx);
+                    self.request_regenerate_edited(vec![index], ctx);
                 }
                 MenuAction::Delete(index) => {
                     let rendered_index = if self.editing.k.script_view {

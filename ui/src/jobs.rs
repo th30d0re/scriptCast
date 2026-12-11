@@ -1490,19 +1490,23 @@ if c.preset == Preset::PrecisionInsert && c.affected.is_some() {
         t::BODY, t::status_failed()));
 } else if let Some(e) = &self.episode {
 
-                                for t0 in e.turns.iter().filter(|t| turns.contains(&t.index)) {
-                                    ui.label(t::text(
-                                        format!(
-                                            "{:03} · {} · {}–{}",
-                                            t0.index,
-                                            e.speakers[t0.speaker_idx].name,
-                                            view::time(t0.start_ms),
-                                            view::time(t0.end_ms)
-                                        ),
-                                        t::SECONDARY,
-                                        t::text_muted(),
-                                    ));
-                                }
+                                egui::ScrollArea::vertical()
+                                    .max_height(t::RESTORE_LIST_HEIGHT)
+                                    .show(ui, |ui| {
+                                        for t0 in e.turns.iter().filter(|t| turns.contains(&t.index)) {
+                                            ui.label(t::text(
+                                                format!(
+                                                    "{:03} · {} · {}–{}",
+                                                    t0.index,
+                                                    e.speakers[t0.speaker_idx].name,
+                                                    view::time(t0.start_ms),
+                                                    view::time(t0.end_ms)
+                                                ),
+                                                t::SECONDARY,
+                                                t::text_muted(),
+                                            ));
+                                        }
+                                    });
                             }
                         }
                         if let Some(cp) = &restore {
