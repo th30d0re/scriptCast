@@ -1,8 +1,8 @@
 //! Settings window (⌘,): appearance, playback, and CLI command folder.
 
 use crate::Browser;
-use eframe::egui;
 use crate::theme as t;
+use eframe::egui;
 
 /// Title + Done chrome stay outside the scroll area; content scrolls under it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -301,7 +301,8 @@ impl Browser {
                     close = true;
                 }
                 ui.add(
-                    egui::Label::new(t::text(&version, t::CAPTION, t::text_muted())).selectable(true),
+                    egui::Label::new(t::text(&version, t::CAPTION, t::text_muted()))
+                        .selectable(true),
                 );
             });
 

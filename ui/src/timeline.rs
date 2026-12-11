@@ -513,10 +513,7 @@ pub fn show_dock(
         let moved = f64::from(along / content.width()) * width;
         view.pan((view.start + view.end) / 2.0 - moved, width, total);
     }
-    let overview = Rect::from_min_size(
-        content.min,
-        vec2(content.width(), t::DOCK_OVERVIEW_HEIGHT),
-    );
+    let overview = Rect::from_min_size(content.min, vec2(content.width(), t::DOCK_OVERVIEW_HEIGHT));
     let overview_response = ui.interact(
         overview.expand(t::SPACE_2),
         ui.id().with("dock_overview"),
@@ -598,8 +595,8 @@ pub fn show_dock(
     let width = (view.end - view.start).max(1.0);
     let x_at = |ms: f64| ruler.left() + ruler.width() * ((ms - view.start) / width) as f32;
     let step = [
-        1000.0, 2000.0, 5000.0, 10000.0, 15000.0, 30000.0, 60000.0, 120000.0, 300000.0,
-        600000.0, 1800000.0, 3600000.0,
+        1000.0, 2000.0, 5000.0, 10000.0, 15000.0, 30000.0, 60000.0, 120000.0, 300000.0, 600000.0,
+        1800000.0, 3600000.0,
     ]
     .into_iter()
     .find(|step| width / step <= 8.0)
@@ -641,12 +638,7 @@ pub fn show_dock(
             .iter()
             .enumerate()
             .filter_map(|(index, turn)| {
-                Some((
-                    index,
-                    turn.start_ms,
-                    turn.end_ms,
-                    waveforms?.get(index)?,
-                ))
+                Some((index, turn.start_ms, turn.end_ms, waveforms?.get(index)?))
             })
             .collect::<Vec<_>>();
         let columns = Arc::new(waveform::episode_columns(
@@ -705,8 +697,7 @@ pub fn show_dock(
         );
         painter.circle_filled(pos2(x, wave.top() + 3.0), 3.0, colour);
     }
-    if let Some(ms) = playhead_ms.filter(|ms| *ms as f64 >= view.start && *ms as f64 <= view.end)
-    {
+    if let Some(ms) = playhead_ms.filter(|ms| *ms as f64 >= view.start && *ms as f64 <= view.end) {
         let x = x_at(ms as f64);
         painter.line_segment(
             [pos2(x, wave.top()), pos2(x, wave.bottom())],
@@ -718,12 +709,17 @@ pub fn show_dock(
         pos2(content.left(), wave.bottom() + t::SPACE_4),
         content.right_bottom(),
     );
-    for (index, turn) in episode.turns.iter().enumerate().filter(|(_, turn)| {
-        turn.end_ms as f64 > view.start && (turn.start_ms as f64) < view.end
-    }) {
+    for (index, turn) in
+        episode.turns.iter().enumerate().filter(|(_, turn)| {
+            turn.end_ms as f64 > view.start && (turn.start_ms as f64) < view.end
+        })
+    {
         let block = Rect::from_min_max(
             pos2(x_at(turn.start_ms as f64).max(blocks.left()), blocks.top()),
-            pos2(x_at(turn.end_ms as f64).min(blocks.right()), blocks.bottom()),
+            pos2(
+                x_at(turn.end_ms as f64).min(blocks.right()),
+                blocks.bottom(),
+            ),
         );
         if block.width() <= 1.0 {
             continue;
@@ -746,7 +742,11 @@ pub fn show_dock(
             block,
             t::RADIUS_SEGMENT,
             if active {
-                if failed { t::bg_danger() } else { t::bg_selected() }
+                if failed {
+                    t::bg_danger()
+                } else {
+                    t::bg_selected()
+                }
             } else {
                 t::bg_window()
             },
@@ -768,7 +768,10 @@ pub fn show_dock(
             let mut x = block.left() + 2.0;
             while x < block.right() {
                 painter.line_segment(
-                    [pos2(x, block.top()), pos2((x + 3.0).min(block.right()), block.top())],
+                    [
+                        pos2(x, block.top()),
+                        pos2((x + 3.0).min(block.right()), block.top()),
+                    ],
                     Stroke::new(1.0, t::status_warning()),
                 );
                 x += 6.0;

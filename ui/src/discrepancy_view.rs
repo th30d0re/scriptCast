@@ -1,11 +1,11 @@
 //! Full-screen discrepancy review (Phase H4).
 use crate::{Browser, view};
-use eframe::egui::{self, Align, Layout, RichText, Sense, StrokeKind, Ui};
 use crate::{
     discrepancy::{self, DiffCard, ReviewMode},
     runner::Preset,
     theme as t,
 };
+use eframe::egui::{self, Align, Layout, RichText, Sense, StrokeKind, Ui};
 
 struct LeftMeta<'a> {
     index: usize,
@@ -32,9 +32,9 @@ impl Browser {
             return;
         };
         let failed = self.episode.as_ref().is_some_and(|e| {
-            e.turns.get(turn).is_some_and(|t| {
-                t.verification == crate::episode::VerificationState::Failed
-            })
+            e.turns
+                .get(turn)
+                .is_some_and(|t| t.verification == crate::episode::VerificationState::Failed)
         });
         if !failed {
             return;
@@ -643,8 +643,7 @@ impl Browser {
                 for i in 0..n {
                     let t0 = (i as f32) / n as f32 * dur_sec;
                     let t1 = ((i + 1) as f32) / n as f32 * dur_sec;
-                    let Some(peak) = crate::waveform::peak_in_range(env, t0, t1, dur_sec)
-                    else {
+                    let Some(peak) = crate::waveform::peak_in_range(env, t0, t1, dur_sec) else {
                         continue;
                     };
                     let h = (peak * max_h).max(t::WAVE_MIN);

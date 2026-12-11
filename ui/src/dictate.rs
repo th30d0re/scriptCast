@@ -27,7 +27,9 @@ static CHILD: Mutex<Option<(Child, u16)>> = Mutex::new(None);
 static CLOSED: AtomicBool = AtomicBool::new(false);
 
 fn child_slot() -> std::sync::MutexGuard<'static, Option<(Child, u16)>> {
-    CHILD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    CHILD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn stop_child(slot: &mut Option<(Child, u16)>) {
@@ -218,8 +220,7 @@ impl Dictation {
                         Ok(_) => {
                             self.state = State::Error;
                             self.error = Some(
-                                "No audio was recorded. Check the microphone and try again."
-                                    .into(),
+                                "No audio was recorded. Check the microphone and try again.".into(),
                             );
                         }
                         Err(error) => {
@@ -393,10 +394,12 @@ pub fn resample_mono(
     if input_rate == output_rate {
         return Ok(mono);
     }
-    Ok(soundcraft_dsp::offline::resample(&[mono], input_rate, output_rate)
-        .into_iter()
-        .next()
-        .unwrap_or_default())
+    Ok(
+        soundcraft_dsp::offline::resample(&[mono], input_rate, output_rate)
+            .into_iter()
+            .next()
+            .unwrap_or_default(),
+    )
 }
 
 fn pcm16_wav(samples: &[f32], rate: u32) -> Result<Vec<u8>, String> {
@@ -498,7 +501,9 @@ fn http(
     .map_err(|e| e.to_string())?;
     stream.write_all(bytes).map_err(|e| e.to_string())?;
     let mut response = Vec::new();
-    stream.read_to_end(&mut response).map_err(|e| e.to_string())?;
+    stream
+        .read_to_end(&mut response)
+        .map_err(|e| e.to_string())?;
     let split = response
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
@@ -513,7 +518,10 @@ fn http(
     let payload = response[split + 4..].to_vec();
     if !(200..300).contains(&status) {
         let detail = String::from_utf8_lossy(&payload);
-        return Err(format!("Phonon-2 request failed ({status}): {}", detail.trim()));
+        return Err(format!(
+            "Phonon-2 request failed ({status}): {}",
+            detail.trim()
+        ));
     }
     Ok(payload)
 }
@@ -546,9 +554,9 @@ fn resolve_fermion_with(
 ) -> Result<PathBuf, String> {
     if let Some(value) = override_path.filter(|value| !value.is_empty()) {
         let candidate = PathBuf::from(value);
-        return executable_file(&candidate).then_some(candidate).ok_or_else(|| {
-            "SCRIPTCAST_FERMION does not name an executable fermion binary".into()
-        });
+        return executable_file(&candidate)
+            .then_some(candidate)
+            .ok_or_else(|| "SCRIPTCAST_FERMION does not name an executable fermion binary".into());
     }
     let mut roots = Vec::new();
     if let Some(project) = project {
@@ -566,8 +574,7 @@ fn resolve_fermion_with(
             .flatten()
             .filter_map(Result::ok)
             .filter(|entry| {
-                entry.path().is_dir()
-                    && entry.file_name().to_string_lossy().starts_with(".venv")
+                entry.path().is_dir() && entry.file_name().to_string_lossy().starts_with(".venv")
             })
             .map(|entry| entry.path())
             .collect::<Vec<_>>();
@@ -640,10 +647,11 @@ mod tests {
         executable(&a.join("python"));
         executable(&b.join("fermion"));
         executable(&b.join("python"));
-        let found = resolve_fermion_with(None, Some(&temp), OsStr::new(""), None, |python, _, _| {
-            python == b.join("python")
-        })
-        .unwrap();
+        let found =
+            resolve_fermion_with(None, Some(&temp), OsStr::new(""), None, |python, _, _| {
+                python == b.join("python")
+            })
+            .unwrap();
         assert_eq!(found, b.join("fermion"));
         let _ = fs::remove_dir_all(temp);
     }

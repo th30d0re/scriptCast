@@ -1,12 +1,12 @@
 //! Shared transcript draft, worker lifecycle and views for both editing locations.
 use crate::{Browser, inspector::InspectorMode};
-use eframe::egui::{self, Ui};
 use crate::{
     checkpoint::Checkpoint,
     runner::Preset,
     script::{self, Changes, ScriptTurn, ScriptTurns},
     theme as t,
 };
+use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, Receiver};
 
@@ -125,8 +125,7 @@ impl Editing {
     /// never enabled for a click that would do nothing.
     pub fn save_blocker(&self) -> Option<&str> {
         let turn = self.draft.as_ref()?.turn;
-        if self.loading() || self.loaded_sha256.is_none() || self.script_turn(turn).is_none()
-        {
+        if self.loading() || self.loaded_sha256.is_none() || self.script_turn(turn).is_none() {
             return Some(self.unavailable());
         }
         None
@@ -327,7 +326,11 @@ fn inline_save_buttons(
         } else {
             t::text_primary()
         }))
-        .fill(if primary { t::accent() } else { t::bg_control() })
+        .fill(if primary {
+            t::accent()
+        } else {
+            t::bg_control()
+        })
         .corner_radius(t::RADIUS_CONTROL as u8)
         .min_size(egui::vec2(0.0, t::INLINE_BUTTON_HEIGHT));
         let response = ui.add_enabled(allowed, button);
@@ -548,10 +551,7 @@ impl Browser {
         } else {
             draft.original.clone()
         };
-        match crate::clip_transcripts::use_ensemble_transcript(
-            &source,
-            &clip.ensemble_text(),
-        ) {
+        match crate::clip_transcripts::use_ensemble_transcript(&source, &clip.ensemble_text()) {
             Ok(text) => {
                 draft.text = text;
                 self.editing.notice = Some("Draft updated from ensemble transcript.".into());
@@ -785,11 +785,7 @@ impl Browser {
 }
 
 impl Browser {
-    pub(crate) fn save_replacements(
-        &mut self,
-        plan: crate::find::Plan,
-        ctx: &egui::Context,
-    ) {
+    pub(crate) fn save_replacements(&mut self, plan: crate::find::Plan, ctx: &egui::Context) {
         if self.editing.draft.is_some() {
             self.editing.notice = Some("Save or cancel the open edit first".into());
             return;
@@ -839,8 +835,8 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Preferences, Transport};
     use crate::episode::Episode;
+    use crate::{Preferences, Transport};
     use std::path::PathBuf;
 
     fn loaded() -> Editing {

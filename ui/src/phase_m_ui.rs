@@ -385,7 +385,12 @@ impl Browser {
             .episode
             .as_ref()
             .and_then(|episode| episode.turns.get(index))
-            .map(|turn| turn.wav_paths.iter().map(|w| w.display().to_string()).collect())
+            .map(|turn| {
+                turn.wav_paths
+                    .iter()
+                    .map(|w| w.display().to_string())
+                    .collect()
+            })
             .unwrap_or_default();
         match text {
             Some(text) if !wavs.is_empty() => {
@@ -2227,10 +2232,18 @@ fn paint_audition_card(
     let mut heard_wrap = 0.0;
     let mut heard_galley = 0.0;
     egui::Frame::new()
-        .fill(if win { t::bg_selected() } else { t::bg_surface() })
+        .fill(if win {
+            t::bg_selected()
+        } else {
+            t::bg_surface()
+        })
         .stroke(egui::Stroke::new(
             t::BORDER,
-            if win { t::accent() } else { t::border_default() },
+            if win {
+                t::accent()
+            } else {
+                t::border_default()
+            },
         ))
         .corner_radius(t::RADIUS_CARD)
         .inner_margin(t::SPACE_12)

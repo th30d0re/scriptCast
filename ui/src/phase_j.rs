@@ -1,6 +1,5 @@
 //! Phase J sheets and durable-job presentation.
 use crate::{Browser, capture};
-use eframe::egui::{self, Ui};
 use crate::{
     detached::{self, Classification, CommandPlan, Record},
     episode::Episode,
@@ -10,6 +9,7 @@ use crate::{
     runner::{Job, JobSpec, JobState, Preset},
     theme as t,
 };
+use eframe::egui::{self, Ui};
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -69,8 +69,7 @@ pub struct PhaseJ {
     allow_close: bool,
     stopping: Option<Instant>,
     refreshed: usize,
-    live_load:
-        Option<std::sync::mpsc::Receiver<Result<Episode, crate::episode::LoadError>>>,
+    live_load: Option<std::sync::mpsc::Receiver<Result<Episode, crate::episode::LoadError>>>,
 }
 pub fn reveal(path: &Path) {
     let _ = std::process::Command::new("/usr/bin/open")
@@ -226,8 +225,11 @@ fn switch_toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
     } else {
         rect.left() + t::SPACE_2 + knob / 2.0
     };
-    ui.painter()
-        .circle_filled(egui::pos2(x, rect.center().y), knob / 2.0, t::text_primary());
+    ui.painter().circle_filled(
+        egui::pos2(x, rect.center().y),
+        knob / 2.0,
+        t::text_primary(),
+    );
     response
 }
 fn danger_outline(ui: &mut Ui, label: &str) -> egui::Response {
@@ -721,9 +723,8 @@ impl Browser {
                 .to_string_lossy()
                 .into_owned();
             if !self.harness {
-                self.phase.project = crate::episode::find_project_root(
-                    script.parent().unwrap_or(Path::new(".")),
-                );
+                self.phase.project =
+                    crate::episode::find_project_root(script.parent().unwrap_or(Path::new(".")));
                 if let Some(project) = self.phase.project.clone() {
                     self.apply_project_defaults(project);
                 }
@@ -800,13 +801,15 @@ impl Browser {
             std::process::id(),
             chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
         ));
-        match self
-            .new_spec(Some(&path), false)
-            .and_then(|spec| Job::start(&spec, std::sync::Arc::new({
-                let ctx = ctx.clone();
-                move || ctx.request_repaint()
-            })))
-        {
+        match self.new_spec(Some(&path), false).and_then(|spec| {
+            Job::start(
+                &spec,
+                std::sync::Arc::new({
+                    let ctx = ctx.clone();
+                    move || ctx.request_repaint()
+                }),
+            )
+        }) {
             Ok(job) => {
                 self.phase.dry_job = Some(job);
                 self.phase.dry_path = path;
@@ -1004,11 +1007,7 @@ impl Browser {
                 crate::progress::clock(elapsed)
             )
         } else if !progress.stage.is_empty() {
-            format!(
-                "{} · {}",
-                progress.stage,
-                crate::progress::clock(elapsed)
-            )
+            format!("{} · {}", progress.stage, crate::progress::clock(elapsed))
         } else {
             crate::progress::clock(elapsed)
         };
@@ -1187,10 +1186,7 @@ impl Browser {
                     && self.episode.as_ref().is_some_and(|e| e.dir == episode.dir)
                 {
                     // Updating metadata must leave the audio transport available during rendering.
-                    self.waveforms = Some(crate::waveform::Waveforms::start(
-                        &episode,
-                        ctx.clone(),
-                    ));
+                    self.waveforms = Some(crate::waveform::Waveforms::start(&episode, ctx.clone()));
                     self.overview = episode.overview_sections(
                         crate::episode::overview_section_count(episode.total_ms),
                     );
@@ -1349,7 +1345,8 @@ impl Browser {
                 |ui| {
                     if let Some(reason) = reason {
                         ui.add(
-                            egui::Label::new(t::text(reason, t::CAPTION, t::status_failed())).wrap(),
+                            egui::Label::new(t::text(reason, t::CAPTION, t::status_failed()))
+                                .wrap(),
                         );
                     }
                 },

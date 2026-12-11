@@ -1,9 +1,9 @@
 //! Measured read-along text, painted inside the table's virtual items.
-use eframe::egui::{self, Rect, Ui, pos2, vec2};
 use crate::{
     not_heard, theme as t,
     word_timings::{Word, current_word},
 };
+use eframe::egui::{self, Rect, Ui, pos2, vec2};
 use std::{ops::Range, sync::Arc};
 
 /// Match the timing generator's ASCII alphanumeric normalisation, in script order.
@@ -436,14 +436,15 @@ mod tests {
             None
         );
         assert_eq!(
-            word_mapping(
-                "Hello world.\n<!-- [editorial] -->",
-                &words("Hello world.")
-            ),
+            word_mapping("Hello world.\n<!-- [editorial] -->", &words("Hello world.")),
             Some(vec![0..5, 6..12])
         );
         assert_eq!(
-            active_range("Hello world.\n<!-- [editorial] -->", &words("Hello world."), 150),
+            active_range(
+                "Hello world.\n<!-- [editorial] -->",
+                &words("Hello world."),
+                150
+            ),
             Some(6..12)
         );
     }

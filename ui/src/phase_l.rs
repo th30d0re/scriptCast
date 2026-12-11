@@ -359,7 +359,9 @@ impl Browser {
             right.label(t::text(error, t::CAPTION, t::status_failed()));
             install_tools |= right.button("Install scriptCast tools…").clicked();
         }
-        if install_tools { self.open_installer(); }
+        if install_tools {
+            self.open_installer();
+        }
         let summary_h = t::PROJECT_ROW_HEIGHT * 3.0;
         let table_h = (right.available_height() - summary_h).max(t::PROJECT_ROW_HEIGHT);
         egui::ScrollArea::vertical()
@@ -906,7 +908,9 @@ impl Browser {
                 ui.colored_label(t::status_failed(), message);
                 install_tools |= ui.button("Install scriptCast tools…").clicked();
             }
-            if install_tools { self.open_installer(); }
+            if install_tools {
+                self.open_installer();
+            }
             if self.project.stale && ui.button("Reload from disk (discards drafts)").clicked() {
                 reload = true;
             }
@@ -960,7 +964,11 @@ impl Browser {
                                         heard.retain(|hearing| {
                                             let mut delete = false;
                                             ui.horizontal(|ui| {
-                                                ui.label(t::text(&word, t::BODY, t::text_primary()));
+                                                ui.label(t::text(
+                                                    &word,
+                                                    t::BODY,
+                                                    t::text_primary(),
+                                                ));
                                                 ui.label(t::text(
                                                     hearing.as_str().unwrap_or(""),
                                                     t::BODY,

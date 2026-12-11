@@ -368,7 +368,8 @@ impl NotesUi {
         }
         if let Some(text) = self.dictate.poll(ctx) {
             let composer = self.composer.as_mut().unwrap();
-            if !composer.note.text.is_empty() && !composer.note.text.ends_with(char::is_whitespace) {
+            if !composer.note.text.is_empty() && !composer.note.text.ends_with(char::is_whitespace)
+            {
                 composer.note.text.push(' ');
             }
             composer.note.text.push_str(&text);
@@ -379,9 +380,9 @@ impl NotesUi {
         let dictate_state = self.dictate.state;
         let dictate_error = self.dictate.error.clone();
         let dictate_label = match dictate_state {
-            dictate::State::Disabled
-            | dictate::State::Idle
-            | dictate::State::Error => "● Dictate".to_owned(),
+            dictate::State::Disabled | dictate::State::Idle | dictate::State::Error => {
+                "● Dictate".to_owned()
+            }
             dictate::State::Loading | dictate::State::Starting => "Loading Phonon…".to_owned(),
             dictate::State::Recording => {
                 let seconds = self.dictate.elapsed().as_secs();
@@ -394,115 +395,119 @@ impl NotesUi {
             dictate::State::Idle | dictate::State::Error | dictate::State::Recording
         );
         let composer = self.composer.as_mut().unwrap();
-        let title = if composer.is_new { "Note at playhead" } else { "Edit note" };
+        let title = if composer.is_new {
+            "Note at playhead"
+        } else {
+            "Edit note"
+        };
         egui::Window::new("Note composer")
-        .id(egui::Id::new("note_composer"))
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .fixed_size(egui::vec2(540.0, 0.0))
-        .frame(
-            egui::Frame::new()
-                .fill(t::bg_raised())
-                .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
-                .corner_radius(t::RADIUS_DIALOG as u8)
-                .inner_margin(egui::Margin::same(t::SPACE_14 as i8)),
-        )
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                for (colour, closes) in [
-                    (t::status_failed(), true),
-                    (t::status_warning(), false),
-                    (egui::Color32::from_rgb(91, 187, 218), false),
-                ] {
-                    let (dot, response) =
-                        ui.allocate_exact_size(egui::vec2(12.0, 12.0), Sense::click());
-                    ui.painter().circle_filled(dot.center(), 6.0, colour);
-                    if closes && response.clicked() {
-                        cancel = true;
+            .id(egui::Id::new("note_composer"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .fixed_size(egui::vec2(540.0, 0.0))
+            .frame(
+                egui::Frame::new()
+                    .fill(t::bg_raised())
+                    .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
+                    .corner_radius(t::RADIUS_DIALOG as u8)
+                    .inner_margin(egui::Margin::same(t::SPACE_14 as i8)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    for (colour, closes) in [
+                        (t::status_failed(), true),
+                        (t::status_warning(), false),
+                        (egui::Color32::from_rgb(91, 187, 218), false),
+                    ] {
+                        let (dot, response) =
+                            ui.allocate_exact_size(egui::vec2(12.0, 12.0), Sense::click());
+                        ui.painter().circle_filled(dot.center(), 6.0, colour);
+                        if closes && response.clicked() {
+                            cancel = true;
+                        }
                     }
-                }
-                ui.label(t::text(title, t::BUTTON, t::note()));
-            });
-            ui.separator();
-            ui.add_space(t::SPACE_6);
-            let quote = egui::Frame::new()
-                .fill(egui::Color32::TRANSPARENT)
-                .stroke(egui::Stroke::NONE)
-                .inner_margin(egui::Margin {
-                    left: t::SPACE_12 as i8,
-                    right: 0,
-                    top: 0,
-                    bottom: 0,
+                    ui.label(t::text(title, t::BUTTON, t::note()));
                 });
-            let quote_response = quote.show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} · Turn {} · {}",
-                        view::time(composer.note.ms),
-                        composer.note.turn,
-                        composer.note.speaker
-                    ))
-                    .font(t::bold(t::SECONDARY))
-                    .color(t::note()),
+                ui.separator();
+                ui.add_space(t::SPACE_6);
+                let quote = egui::Frame::new()
+                    .fill(egui::Color32::TRANSPARENT)
+                    .stroke(egui::Stroke::NONE)
+                    .inner_margin(egui::Margin {
+                        left: t::SPACE_12 as i8,
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                    });
+                let quote_response = quote.show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} · Turn {} · {}",
+                            view::time(composer.note.ms),
+                            composer.note.turn,
+                            composer.note.speaker
+                        ))
+                        .font(t::bold(t::SECONDARY))
+                        .color(t::note()),
+                    );
+                    ui.label(t::text(&composer.note.line, t::SECONDARY, t::text_muted()));
+                });
+                let quote_rect = quote_response.response.rect;
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_max(
+                        quote_rect.left_top(),
+                        egui::pos2(quote_rect.left() + 3.0, quote_rect.bottom()),
+                    ),
+                    0.0,
+                    t::note(),
                 );
-                ui.label(t::text(&composer.note.line, t::SECONDARY, t::text_muted()));
-            });
-            let quote_rect = quote_response.response.rect;
-            ui.painter().rect_filled(
-                egui::Rect::from_min_max(
-                    quote_rect.left_top(),
-                    egui::pos2(quote_rect.left() + 3.0, quote_rect.bottom()),
-                ),
-                0.0,
-                t::note(),
-            );
-            ui.add_space(t::SPACE_12);
-            let response = ui.add_enabled(
-                dictate_enabled,
-                egui::Button::new(t::text(&dictate_label, t::BUTTON, t::text_primary()))
-                    .fill(t::bg_control())
-                    .stroke(egui::Stroke::new(t::BORDER, t::note()))
-                    .corner_radius(t::RADIUS_CONTROL as u8),
-            );
-            toggle_dictate = response.clicked();
-            if let Some(error) = &dictate_error {
-                ui.label(t::text(error, t::CAPTION, t::status_failed()));
-            }
-            ui.add_space(t::SPACE_8);
-            let id = egui::Id::new("note_composer_text");
-            let response = ui.add_sized(
-                [ui.available_width(), 150.0],
-                egui::TextEdit::multiline(&mut composer.note.text)
-                    .id(id)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Your note…"),
-            );
-            if composer.focus {
-                response.request_focus();
-                composer.focus = false;
-            }
-            ui.add_space(t::SPACE_10);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                save = ui
-                    .add_enabled(
-                        !composer.note.text.trim().is_empty(),
-                        egui::Button::new(
-                            egui::RichText::new("Save note")
-                                .font(t::bold(t::BUTTON))
-                                .color(egui::Color32::from_rgb(35, 30, 20)),
-                        )
-                        .fill(egui::Color32::from_rgb(245, 220, 164))
+                ui.add_space(t::SPACE_12);
+                let response = ui.add_enabled(
+                    dictate_enabled,
+                    egui::Button::new(t::text(&dictate_label, t::BUTTON, t::text_primary()))
+                        .fill(t::bg_control())
+                        .stroke(egui::Stroke::new(t::BORDER, t::note()))
                         .corner_radius(t::RADIUS_CONTROL as u8),
-                    )
-                    .clicked();
-                cancel = t::secondary_button(ui, "Cancel", None, true).clicked();
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    t::command_hint(ui, " Return to save · Esc cancel");
+                );
+                toggle_dictate = response.clicked();
+                if let Some(error) = &dictate_error {
+                    ui.label(t::text(error, t::CAPTION, t::status_failed()));
+                }
+                ui.add_space(t::SPACE_8);
+                let id = egui::Id::new("note_composer_text");
+                let response = ui.add_sized(
+                    [ui.available_width(), 150.0],
+                    egui::TextEdit::multiline(&mut composer.note.text)
+                        .id(id)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Your note…"),
+                );
+                if composer.focus {
+                    response.request_focus();
+                    composer.focus = false;
+                }
+                ui.add_space(t::SPACE_10);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    save = ui
+                        .add_enabled(
+                            !composer.note.text.trim().is_empty(),
+                            egui::Button::new(
+                                egui::RichText::new("Save note")
+                                    .font(t::bold(t::BUTTON))
+                                    .color(egui::Color32::from_rgb(35, 30, 20)),
+                            )
+                            .fill(egui::Color32::from_rgb(245, 220, 164))
+                            .corner_radius(t::RADIUS_CONTROL as u8),
+                        )
+                        .clicked();
+                    cancel = t::secondary_button(ui, "Cancel", None, true).clicked();
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        t::command_hint(ui, " Return to save · Esc cancel");
+                    });
                 });
             });
-        });
         if toggle_dictate {
             self.dictate.toggle(ctx);
         }

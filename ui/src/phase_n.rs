@@ -408,7 +408,11 @@ impl Browser {
                 }
             }
             if self.mix.draft.overlays.is_empty() {
-                ui.label(t::text("No overlays in mix.yaml.", t::BODY, t::text_muted()));
+                ui.label(t::text(
+                    "No overlays in mix.yaml.",
+                    t::BODY,
+                    t::text_muted(),
+                ));
             }
         });
         let mut gain_ui = panel(ui, "mix_gains", gains);

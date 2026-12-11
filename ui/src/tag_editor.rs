@@ -1,7 +1,7 @@
 //! Shared body editor and caret-preserving toolbar for inline, panel and new-turn drafts.
 use crate::editing::editor_id;
-use eframe::egui::{self, Ui, text::CCursorRange};
 use crate::{structure::Registry, tags, theme as t};
+use eframe::egui::{self, Ui, text::CCursorRange};
 
 pub struct Toolbar {
     pub pause: String,

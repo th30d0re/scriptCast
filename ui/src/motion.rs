@@ -116,7 +116,8 @@ impl Player {
         let view_h = (view_h.round() as usize).clamp(2, PREVIEW_MAX_H);
         {
             let mut target = self.shared.target.lock().unwrap();
-            let resized = target.view_w.abs_diff(view_w) > 32 || target.view_h.abs_diff(view_h) > 32;
+            let resized =
+                target.view_w.abs_diff(view_w) > 32 || target.view_h.abs_diff(view_h) > 32;
             if target.path != path || target.frame != frame || resized {
                 target.path = path.to_owned();
                 target.frame = frame;

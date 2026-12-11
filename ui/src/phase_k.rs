@@ -5,7 +5,6 @@ use crate::{
     inspector::InspectorMode,
     tag_editor,
 };
-use eframe::egui::{self, Ui};
 use crate::{
     checkpoint::Checkpoint,
     retime,
@@ -13,6 +12,7 @@ use crate::{
     structure::{EditOp, Registry, archive_ready},
     tags, theme as t,
 };
+use eframe::egui::{self, Ui};
 use std::sync::mpsc::{self, Receiver};
 
 #[derive(Clone, Debug)]
