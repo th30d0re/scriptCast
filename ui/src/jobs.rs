@@ -1,10 +1,10 @@
 use crate::{Browser, inspector::InspectorMode, view};
-use eframe::egui::{self, Align, Layout, Ui};
 use crate::{
     checkpoint::Checkpoint,
     runner::{Commands, Discovery, Job, JobEvent, JobSpec, JobState, Preset},
     theme as t,
 };
+use eframe::egui::{self, Align, Layout, Ui};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -446,26 +446,26 @@ impl Browser {
         std::thread::spawn(move || {
             let mut skipped = Vec::new();
             let commands = crate::cli::COMMAND_NAMES
-            .iter()
-            .copied()
-            .map(|name| {
-                let flags = crate::cli::required_flags(name);
-                match crate::cli::resolve_with_flags(
-                    name,
-                    project.as_deref(),
-                    folder.as_deref(),
-                    &path,
-                    exe.as_deref(),
-                    flags,
-                ) {
-                    Ok((resolved, mut skips)) => {
-                        skipped.append(&mut skips);
-                        (name.into(), Ok(resolved))
+                .iter()
+                .copied()
+                .map(|name| {
+                    let flags = crate::cli::required_flags(name);
+                    match crate::cli::resolve_with_flags(
+                        name,
+                        project.as_deref(),
+                        folder.as_deref(),
+                        &path,
+                        exe.as_deref(),
+                        flags,
+                    ) {
+                        Ok((resolved, mut skips)) => {
+                            skipped.append(&mut skips);
+                            (name.into(), Ok(resolved))
+                        }
+                        Err(error) => (name.into(), Err(error)),
                     }
-                    Err(error) => (name.into(), Err(error)),
-                }
-            })
-            .collect();
+                })
+                .collect();
             let _ = tx.send(Discovery { commands, skipped });
             ctx.request_repaint();
         });
@@ -1011,9 +1011,7 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                 ui.label(t::heading("Second opinion", t::SECTION_TITLE));
                 if let Some(second) = &ensemble {
                     ui.label(t::text(
-                        crate::stress_ensemble::StressEnsemble::summary_line(
-                            &second.summary,
-                        ),
+                        crate::stress_ensemble::StressEnsemble::summary_line(&second.summary),
                         t::BODY,
                         t::text_primary(),
                     ));
@@ -1151,7 +1149,10 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
             for outcome in crate::review::Outcome::all() {
                 let selected = form.outcome == outcome;
                 if ui
-                    .radio(selected, t::text(outcome.label(), t::BODY, t::text_primary()))
+                    .radio(
+                        selected,
+                        t::text(outcome.label(), t::BODY, t::text_primary()),
+                    )
                     .clicked()
                 {
                     crate::review::choose_outcome(form, outcome);

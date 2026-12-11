@@ -314,6 +314,38 @@ pub const TABLE_COL_SPEAKER: f32 = 82.0;
 pub const TABLE_COL_DURATION: f32 = 60.0;
 pub const TABLE_COL_VERIFICATION: f32 = 106.0;
 pub const TABLE_COL_GAP: f32 = 12.0;
+/// Slim episode header (logo, name, stats, text buttons on one line).
+pub const HEADER_SLIM_HEIGHT: f32 = 40.0;
+pub const CHAT_BUBBLE_RADIUS: f32 = 12.0;
+/// Bubble width as a fraction of the transcript column.
+pub const CHAT_BUBBLE_MAX_FRACTION: f32 = 0.78;
+pub const CHAT_BUBBLE_MIN: f32 = 220.0;
+pub const CHAT_BUBBLE_PAD_X: f32 = 12.0;
+pub const CHAT_BUBBLE_PAD_Y: f32 = 16.0;
+pub const CHAT_AVATAR: f32 = 26.0;
+pub const CHAT_AVATAR_GAP: f32 = 8.0;
+/// Speaker-colour disc behind initials.
+pub const CHAT_AVATAR_FILL: f32 = 0.22;
+pub const CHAT_ROW_GAP: f32 = 18.0;
+pub const CHAT_NAME_GAP: f32 = 16.0;
+pub const CHAT_SIDE_INSET: f32 = 12.0;
+pub const CHAT_CHIP_PAD_X: f32 = 6.0;
+pub const CHAT_CHIP_PAD_Y: f32 = 2.0;
+pub const CHAT_CHIP_RADIUS: f32 = 4.0;
+pub const CHAT_ACTION: f32 = 22.0;
+pub const CHAT_FOOTER_HEIGHT: f32 = 26.0;
+/// Regenerate icon at the end of a stale turn's footer.
+pub const CHAT_FOOTER_ICON: f32 = 16.0;
+pub const CHAT_DASH: f32 = 4.0;
+pub const CHAT_SELECT_STROKE: f32 = 1.5;
+/// Left review column (picture + selected-turn card) as a fraction of the row.
+pub const REVIEW_LEFT_FRACTION: f32 = 0.56;
+pub const REVIEW_LEFT_MIN: f32 = 300.0;
+pub const REVIEW_RIGHT_MIN: f32 = 360.0;
+pub const TAB_BAR_HEIGHT: f32 = 32.0;
+pub const FILTER_COMPACT_HEIGHT: f32 = 34.0;
+/// Playback bar space needed to show the device menu and auto-advance inline.
+pub const PLAYBACK_OPTIONS_FULL_WIDTH: f32 = 720.0;
 pub const INSPECTOR_WIDTH_SELECTED_TURN: f32 = 376.0;
 pub const INSPECTOR_WIDTH_VERIFICATION: f32 = 436.0;
 pub const INSPECTOR_WIDTH_JOB_RUNNER: f32 = 510.0;

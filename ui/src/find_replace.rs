@@ -1,13 +1,14 @@
 //! Find/replace controls and their UI lifecycle, kept separate from the browser shell.
-use crate::{Browser, editing, inspector::InspectorMode, view};
-use eframe::egui::{self, Ui};
+use crate::{Browser, editing, view};
 use crate::{
     find::{self, Matcher, Mode, Occurrence, Plan},
     theme as t,
 };
+use eframe::egui::{self, Ui};
 
 #[derive(Default)]
 pub struct FindReplace {
+    pub expanded: bool,
     pub matches: Vec<Occurrence>,
     pub current: Option<usize>,
     pub invalid: bool,
@@ -38,8 +39,7 @@ impl Browser {
                 self.filters.speaker.is_none_or(|s| s == turn.speaker_idx)
                     && (!self.filters.failed_only || turn.verification == crate::V::Failed)
                     && (options.mode == Mode::Words
-                        || ((options.include_clips
-                            || crate::script::clip_id(body).is_none())
+                        || ((options.include_clips || crate::script::clip_id(body).is_none())
                             && matcher.as_ref().is_ok_and(|m| {
                                 m.matches_turn(
                                     &crate::script::display_body(body),
@@ -149,152 +149,174 @@ impl Browser {
         )
     }
 
+    pub(crate) fn filter_height(&self) -> f32 {
+        t::FILTER_COMPACT_HEIGHT
+            + if self.find.expanded || self.focus_search || self.find.replace_open {
+                100.0
+            } else {
+                0.0
+            }
+            + if self.find.replace_open { 100.0 } else { 0.0 }
+    }
+
     pub(crate) fn filter_bar(&mut self, ui: &mut Ui) {
         if self.episode.is_none() {
             return;
         }
         self.refresh_find();
-        let rect = view::inset(ui.max_rect(), t::SPACE_16, t::SPACE_4);
+        if self.focus_search || self.find.replace_open {
+            self.find.expanded = true;
+        }
+        let rect = view::inset(ui.max_rect(), t::SPACE_12, t::SPACE_4);
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        ui.spacing_mut().item_spacing = egui::vec2(t::SPACE_8, t::SPACE_4);
-        let mut direction = None;
-        ui.horizontal(|ui| {
-            t::find_shortcut(ui, false);
-            // The field grows so prompt and hint always fit; the token is the floor.
-            let search_width = t::FIND_FIELD_WIDTH;
-            // A child ui, not `ui.put`: `put` advances the parent cursor past the
-            // edit rect, which pushed the following ComboBox into the search field.
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.filters.search)
-                    .id(field_id())
-                    .font(t::font(t::BODY))
-                    .hint_text("Find words")
-                    .desired_width(search_width),
-            );
-            if self.focus_search {
-                response.request_focus();
-                self.focus_search = false;
+        ui.spacing_mut().item_spacing = egui::vec2(t::SPACE_4, t::SPACE_4);
+        let top = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 26.0));
+        let find_rect = egui::Rect::from_min_max(
+            egui::pos2((top.right() - 110.0).max(top.left()), top.top()),
+            top.max,
+        );
+        let mut find_ui = ui.new_child(egui::UiBuilder::new().max_rect(find_rect));
+        find_ui.horizontal(|ui| {
+            let hint = t::find_shortcut(ui, false);
+            let button = ui.interact(hint.rect, ui.id().with("find_toggle"), egui::Sense::click());
+            button
+                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Find"));
+            if button.clicked() {
+                self.find.expanded = !self.find.expanded;
+                self.focus_search = self.find.expanded;
             }
-            if response.changed() {
-                self.refresh_find();
-            }
-            let count = if self.find.invalid {
-                "Invalid pattern".into()
-            } else if self.find.matches.is_empty() {
-                "No matches".into()
-            } else {
-                format!(
-                    "{} of {}",
-                    self.find.current.unwrap_or(0) + 1,
-                    self.find.matches.len()
-                )
-            };
-            ui.label(t::text(
-                count,
-                t::SECONDARY,
-                if self.find.invalid {
-                    t::status_failed()
-                } else {
-                    t::text_muted()
-                },
-            ));
-            for (label, previous) in [("Previous", true), ("Next", false)] {
-                if t::secondary_button(ui, label, None, !self.find.matches.is_empty()).clicked() {
-                    direction = Some(previous);
-                }
-            }
-            let e = self.episode.as_ref().unwrap();
-            egui::ComboBox::from_id_salt("speaker_filter")
-                .selected_text(
-                    self.filters
-                        .speaker
-                        .map(|s| e.speakers[s].name.as_str())
-                        .unwrap_or("All speakers"),
-                )
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.filters.speaker, None, "All speakers");
-                    for (i, speaker) in e.speakers.iter().enumerate() {
-                        ui.selectable_value(&mut self.filters.speaker, Some(i), &speaker.name);
-                    }
-                });
-            let failures = e.count(crate::V::Failed);
-            ui.toggle_value(
-                &mut self.filters.failed_only,
-                format!("Failed only · {failures}"),
-            );
-            editing::mode_toggle(ui, &mut self.preferences.edit_mode);
-            let stale = self.editing.markers(e.turns.len()).unwrap_or_default();
-            if !stale.is_empty() {
-                let label = format!("Regenerate {} edited turns", stale.len());
-                if t::secondary_button(ui, &label, None, !self.jobs.busy() && !self.editing.busy())
-                    .clicked()
-                {
-                    self.request_regenerate_edited(stale, ui.ctx());
-                }
-            }
-            ui.label(t::text("Episode text", t::CAPTION, t::text_subtle()));
-            ui.menu_button("Options ▸", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Mode:");
-                    ui.selectable_value(&mut self.preferences.find.mode, Mode::Words, "Words");
-                    ui.selectable_value(&mut self.preferences.find.mode, Mode::Turns, "Turns");
-                });
-                ui.checkbox(&mut self.preferences.find.match_case, "Match case");
-                ui.checkbox(&mut self.preferences.find.whole_word, "Whole word");
-                ui.checkbox(
-                    &mut self.preferences.find.regular_expression,
-                    "Regular expression",
-                );
-                ui.checkbox(
-                    &mut self.preferences.find.include_clips,
-                    "Include audio clips",
-                );
-            });
-            if t::find_shortcut(ui, true).clicked() {
-                self.find.replace_open = !self.find.replace_open;
-            }
-            ui.menu_button("View ▸", |ui| {
-                let tip = if self.preferences.inspector_hidden {
-                    "Show side panel"
-                } else {
-                    "Hide side panel"
-                };
-                if ui.button(tip).clicked() {
-                    self.preferences.inspector_hidden = !self.preferences.inspector_hidden;
-                    ui.close();
-                }
-                for (label, mode) in [
-                    ("Notes", InspectorMode::Notes),
-                    ("Jobs", InspectorMode::Jobs),
-                    ("Verification", InspectorMode::Verification),
-                    ("Selected", InspectorMode::SelectedTurn),
-                ] {
-                    if t::secondary_button(
-                        ui,
-                        label,
-                        None,
-                        self.selected.is_some()
-                            || matches!(mode, InspectorMode::Jobs | InspectorMode::Notes),
-                    )
-                    .clicked()
-                    {
-                        self.preferences.inspector_hidden = false;
-                        self.jobs.mode = Some(mode);
-                        ui.close();
-                    }
-                }
-            });
         });
-        self.refresh_find();
-        if let Some(previous) = direction {
-            self.step_find(previous);
+        let chips_rect =
+            egui::Rect::from_min_max(top.min, egui::pos2(find_rect.left() - 4.0, top.bottom()));
+        let mut chips_ui = ui.new_child(egui::UiBuilder::new().max_rect(chips_rect));
+        egui::ScrollArea::horizontal()
+            .id_salt("filter_chips")
+            .show(&mut chips_ui, |ui| {
+                ui.horizontal(|ui| {
+                    let e = self.episode.as_ref().unwrap();
+                    for (idx, speaker) in e.speakers.iter().enumerate() {
+                        let count = e
+                            .turns
+                            .iter()
+                            .filter(|turn| turn.speaker_idx == idx)
+                            .count();
+                        let initials: String = speaker
+                            .name
+                            .split_whitespace()
+                            .filter_map(|s| s.chars().next())
+                            .take(2)
+                            .collect();
+                        if ui
+                            .selectable_label(
+                                self.filters.speaker == Some(idx),
+                                t::text(
+                                    format!("{initials} {count}"),
+                                    t::CAPTION,
+                                    t::speaker_colour(speaker.colour_idx),
+                                ),
+                            )
+                            .on_hover_text(&speaker.name)
+                            .clicked()
+                        {
+                            self.filters.speaker = if self.filters.speaker == Some(idx) {
+                                None
+                            } else {
+                                Some(idx)
+                            };
+                        }
+                    }
+                    ui.toggle_value(
+                        &mut self.filters.failed_only,
+                        format!("Failed {}", e.count(crate::V::Failed)),
+                    );
+                    let stale = self.editing.markers(e.turns.len()).unwrap_or_default();
+                    if !stale.is_empty()
+                        && ui
+                            .add_enabled(
+                                !self.jobs.busy() && !self.editing.busy(),
+                                egui::Button::new(t::text(
+                                    format!("Edited {} · Regenerate", stale.len()),
+                                    t::CAPTION,
+                                    t::status_warning(),
+                                )),
+                            )
+                            .clicked()
+                    {
+                        self.request_regenerate_edited(stale, ui.ctx());
+                    }
+                });
+            });
+        ui.allocate_rect(top, egui::Sense::hover());
+        if self.find.expanded {
+            ui.horizontal_wrapped(|ui| {
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut self.filters.search)
+                        .id(field_id())
+                        .font(t::font(t::BODY))
+                        .hint_text("Find words")
+                        .desired_width(140.0),
+                );
+                if self.focus_search {
+                    response.request_focus();
+                    self.focus_search = false;
+                }
+                if response.changed() {
+                    self.refresh_find();
+                }
+                let count = if self.find.invalid {
+                    "Invalid pattern".into()
+                } else {
+                    format!(
+                        "{} / {}",
+                        self.find.current.map_or(0, |i| i + 1),
+                        self.find.matches.len()
+                    )
+                };
+                ui.label(t::text(count, t::CAPTION, t::text_muted()));
+                for (label, previous) in [("Previous", true), ("Next", false)] {
+                    if ui
+                        .add_enabled(!self.find.matches.is_empty(), egui::Button::new(label))
+                        .clicked()
+                    {
+                        self.step_find(previous);
+                    }
+                }
+                ui.menu_button("Options", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.preferences.find.mode, Mode::Words, "Words");
+                        ui.selectable_value(&mut self.preferences.find.mode, Mode::Turns, "Turns");
+                    });
+                    ui.checkbox(&mut self.preferences.find.match_case, "Match case");
+                    ui.checkbox(&mut self.preferences.find.whole_word, "Whole word");
+                    ui.checkbox(
+                        &mut self.preferences.find.regular_expression,
+                        "Regular expression",
+                    );
+                    ui.checkbox(
+                        &mut self.preferences.find.include_clips,
+                        "Include audio clips",
+                    );
+                    editing::mode_toggle(ui, &mut self.preferences.edit_mode);
+                    ui.checkbox(
+                        &mut self.preferences.inspector_hidden,
+                        "Hide selected-turn column",
+                    );
+                });
+                if t::find_shortcut(ui, true).clicked() {
+                    self.find.replace_open = !self.find.replace_open;
+                }
+                if ui.button("Close").clicked() {
+                    self.find.expanded = false;
+                    self.find.replace_open = false;
+                }
+            });
         }
         if self.find.replace_open {
-            ui.horizontal(|ui| {
-                ui.label(t::text("Replace", t::SECONDARY, t::text_muted()));
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Replace");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.find.replacement)
-                        .desired_width(t::FIND_FIELD_WIDTH)
+                        .desired_width(140.0)
                         .font(t::font(t::BODY)),
                 );
                 let ready = !self.find.invalid
@@ -304,12 +326,20 @@ impl Browser {
                     && self.pending.is_none();
                 let current = self.replace_plan(true);
                 let all = self.replace_plan(false);
-                if t::secondary_button(ui, "Replace", None, ready && current.occurrences > 0)
+                if ui
+                    .add_enabled(
+                        ready && current.occurrences > 0,
+                        egui::Button::new("Replace"),
+                    )
                     .clicked()
                 {
                     self.save_replacements(current, ui.ctx());
                 }
-                if t::secondary_button(ui, "Replace all", None, ready && all.occurrences > 0)
+                if ui
+                    .add_enabled(
+                        ready && all.occurrences > 0,
+                        egui::Button::new("Replace all"),
+                    )
                     .clicked()
                 {
                     if self.editing.draft.is_some() {
@@ -318,16 +348,10 @@ impl Browser {
                         self.find.confirmation = Some((all.clone(), hash));
                     }
                 }
-                ui.label(t::text(all.preview(), t::SECONDARY, t::text_muted()));
+                ui.label(t::text(all.preview(), t::CAPTION, t::text_muted()));
             });
-            if self.editing.draft.is_some() {
-                ui.label(t::text(
-                    "Save or cancel the open edit first",
-                    t::CAPTION,
-                    t::status_failed(),
-                ));
-            }
         }
+        self.refresh_find();
     }
 
     pub(crate) fn replace_dialog(&mut self, ctx: &egui::Context) {
@@ -445,6 +469,7 @@ impl Browser {
         }
         if find || replace {
             self.focus_search = true;
+            self.jobs.mode = Some(crate::inspector::InspectorMode::SelectedTurn);
         }
         if previous || next {
             self.step_find(previous);

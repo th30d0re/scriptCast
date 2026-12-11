@@ -1,0 +1,115 @@
+//! CPU-only layout and interaction checks; no app launch or GPU snapshots.
+use eframe::egui::{self, accesskit::Role};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use scriptcast_ui::Browser;
+use std::ffi::OsString;
+
+fn harness(width: f32) -> Harness<'static, Option<Browser>> {
+    harness_args(width, &[])
+}
+
+fn harness_args(width: f32, extra: &[&str]) -> Harness<'static, Option<Browser>> {
+    let mut args = vec![
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/episode_small")
+            .into_os_string(),
+        OsString::from("--select"),
+        OsString::from("2"),
+    ];
+    args.extend(extra.iter().map(OsString::from));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(width, 1080.0))
+        .build_ui_state(
+            move |ui, app: &mut Option<Browser>| {
+                if app.is_none() {
+                    scriptcast_ui::theme::apply(ui.ctx());
+                    *app = Some(Browser::for_harness(ui.ctx(), args.clone()));
+                    return;
+                }
+                app.as_mut().unwrap().harness_frame(ui);
+            },
+            None,
+        );
+    harness.run_steps(5);
+    harness
+}
+
+#[test]
+fn inline_editor_actions_are_unobstructed_in_the_right_column() {
+    for width in [1100.0, 1728.0] {
+        let mut h = harness_args(width, &["--tag-toolbar", "1", "--edit-mode", "row"]);
+        for label in ["Save and regenerate", "Cancel"] {
+            let rect = h.get_by_label(label).rect();
+            assert!(
+                rect.right() <= width && rect.bottom() < 1080.0,
+                "{label}: {rect:?}"
+            );
+            for y in [rect.top() + 1.0, rect.center().y, rect.bottom() - 1.0] {
+                for x in [rect.left() + 2.0, rect.center().x, rect.right() - 2.0] {
+                    h.event(egui::Event::PointerMoved(egui::pos2(x, y)));
+                    h.run_steps(2);
+                    let ids: Vec<_> = h
+                        .ctx
+                        .interaction_snapshot(|state| state.hovered.iter().copied().collect());
+                    assert!(
+                        ids.into_iter()
+                            .filter_map(|id| h.ctx.read_response(id))
+                            .any(|response| response.rect == rect),
+                        "{label} is covered at {x}, {y}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn review_tabs_and_card_fit_narrow_and_wide_windows() {
+    for width in [1100.0, 1728.0] {
+        let mut h = harness(width);
+        let card = h.get_by_label("Turn 2").rect();
+        let transcript = h.get_by_label("Transcript").rect();
+        assert!(
+            card.right() < transcript.left(),
+            "card must be in the left column"
+        );
+        for label in [
+            "Transcript",
+            "Verify 1",
+            "Jobs",
+            "Find",
+            "Episode",
+            "Open",
+            "Reload",
+            "Repair",
+            "Verify",
+            "Edit E",
+        ] {
+            let nodes: Vec<_> = h.get_all_by_label(label).collect();
+            assert!(!nodes.is_empty(), "missing {label}");
+            for node in nodes {
+                let rect = node.rect();
+                assert!(
+                    rect.left() >= 0.0 && rect.right() <= width,
+                    "{label}: {rect:?}"
+                );
+            }
+        }
+        h.get_all_by_label("Notes 0")
+            .find(|node| node.rect().top() < 100.0)
+            .unwrap()
+            .click();
+        h.run_steps(3);
+        assert!(
+            h.query_by_label("No notes yet").is_some()
+                || h.query_by_label("No open notes").is_some()
+        );
+        h.get_by_label("Turn 2");
+        h.get_by_label("Jobs").click();
+        h.run_steps(3);
+        h.get_by_label("Job runner");
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+        h.run_steps(3);
+        assert!(h.get_all_by_role(Role::TextInput).next().is_some());
+    }
+}

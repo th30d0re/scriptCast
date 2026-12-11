@@ -4,7 +4,7 @@
 //! when the run is missing. A missing file is an empty slot, not a banner.
 
 use crate::theme as t;
-use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -90,8 +90,8 @@ pub fn shots_path(root: &Path, episode_dir: &Path) -> Result<Option<PathBuf>, St
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
-    let value: toml::Value = toml::from_str(&text)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let value: toml::Value =
+        toml::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
     let Some(youtube) = value.get("youtube") else {
         return Ok(None);
     };
@@ -149,8 +149,8 @@ pub fn load_index(root: &Path, episode_dir: &Path) -> Result<Source, String> {
 }
 
 pub fn load_shots(path: &Path) -> Result<Vec<Shot>, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut shots = Vec::new();
     let mut heading: Option<(String, String)> = None;
     let mut body = String::new();
@@ -244,14 +244,7 @@ pub fn at(
         hold: shot.is_hold(),
         duration_ms: shot_duration(windows, turn),
         playhead_ms,
-        still: still(
-            episode_dir,
-            &primary,
-            &shot.id,
-            beat,
-            youtube,
-            &shot.render,
-        ),
+        still: still(episode_dir, &primary, &shot.id, beat, youtube, &shot.render),
         // A paper scan is the picture. The conformed clip is the same page on a
         // dark field, and swapping the two makes the window pulse bright and dim.
         clip: (youtube && !shot.render.starts_with("ext:"))
@@ -275,10 +268,12 @@ fn run_origin(shots: &[Shot], windows: &[(u64, u64)], primary: &str) -> u64 {
 }
 
 fn run_clip(dir: &Path, primary: &str) -> Option<PathBuf> {
-    ["3840x2160@30", "1920x1080@30"].into_iter().find_map(|res| {
-        let path = dir.join(format!("video/runs/{res}/{primary}.mp4"));
-        path.is_file().then_some(path)
-    })
+    ["3840x2160@30", "1920x1080@30"]
+        .into_iter()
+        .find_map(|res| {
+            let path = dir.join(format!("video/runs/{res}/{primary}.mp4"));
+            path.is_file().then_some(path)
+        })
 }
 
 fn shot_duration(windows: &[(u64, u64)], index: usize) -> u64 {
@@ -291,7 +286,10 @@ fn shot_duration(windows: &[(u64, u64)], index: usize) -> u64 {
 }
 
 fn beat_index(shots: &[Shot], windows: &[(u64, u64)], primary: &str, playhead_ms: u64) -> usize {
-    let run: Vec<&Shot> = shots.iter().filter(|shot| shot.primary() == primary).collect();
+    let run: Vec<&Shot> = shots
+        .iter()
+        .filter(|shot| shot.primary() == primary)
+        .collect();
     if run.is_empty() {
         return 0;
     }
@@ -407,38 +405,12 @@ pub fn show(
     file_px: Option<[usize; 2]>,
     preview: &mut Preview,
 ) {
-    ui.horizontal(|ui| {
-        let youtube_label = "YouTube  1920×1080";
-        let reel_label = "Reel  1080×1920";
-        let youtube_button = if *youtube {
-            t::primary_button(ui, youtube_label, None, true)
-        } else {
-            t::secondary_button(ui, youtube_label, None, true)
-        };
-        if youtube_button.clicked() {
-            *youtube = true;
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(youtube, true, "YouTube 16:9");
+        ui.selectable_value(youtube, false, "Reel 9:16");
+        for (setting, label) in [(Preview::P720, "720p"), (Preview::P1080, "1080p")] {
+            ui.selectable_value(preview, setting, label);
         }
-        let reel_button = if *youtube {
-            t::secondary_button(ui, reel_label, None, true)
-        } else {
-            t::primary_button(ui, reel_label, None, true)
-        };
-        if reel_button.clicked() {
-            *youtube = false;
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            for (setting, label) in [(Preview::P1080, "1080p"), (Preview::P720, "720p")] {
-                let response = if *preview == setting {
-                    t::primary_button(ui, label, None, true)
-                } else {
-                    t::secondary_button(ui, label, None, true)
-                };
-                if response.clicked() {
-                    *preview = setting;
-                }
-            }
-            ui.label(t::text("Preview", t::FIELD_LABEL, t::text_muted()).font(t::bold(t::FIELD_LABEL)));
-        });
     });
     let caption_h = t::BODY + t::SPACE_8;
     let avail_h = ui.available_height() - caption_h - t::SPACE_8;
@@ -492,7 +464,9 @@ fn cached(
     texture: &mut Option<(PathBuf, SystemTime, egui::TextureHandle)>,
     path: &Path,
 ) -> Option<egui::TextureHandle> {
-    let modified = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
+    let modified = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()?;
     if let Some((cached_path, cached_time, handle)) = texture
         && cached_path == path
         && *cached_time == modified
@@ -503,7 +477,11 @@ fn cached(
     let image = fit_still(image::load_from_memory(&bytes).ok()?);
     let size = [image.width() as usize, image.height() as usize];
     let color = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-    let handle = ctx.load_texture(path.display().to_string(), color, egui::TextureOptions::LINEAR);
+    let handle = ctx.load_texture(
+        path.display().to_string(),
+        color,
+        egui::TextureOptions::LINEAR,
+    );
     *texture = Some((path.to_owned(), modified, handle.clone()));
     Some(handle)
 }

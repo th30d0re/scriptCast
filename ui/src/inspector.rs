@@ -7,8 +7,8 @@ use crate::{
     editing::{self, EditMode, Editing},
     read_along, view,
 };
-use eframe::egui::{self, Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use crate::{clip_transcripts::ClipTurn, episode::Episode, script, theme as t};
+use eframe::egui::{self, Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +46,8 @@ impl InspectorMode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Repair,
+    Verify,
     Previous,
     Next,
     Review,
@@ -133,8 +135,7 @@ fn paint_read_along(ui: &mut Ui, text: &str, active: Option<std::ops::Range<usiz
         .show(ui, |ui| {
             let width = ui.available_width();
             let measured = read_along::Transcript::measure_simple(ui, text, width, active);
-            let (rect, _) =
-                ui.allocate_exact_size(vec2(width, measured.height()), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(width, measured.height()), Sense::hover());
             if let Some(top) = measured.active_top() {
                 ui.scroll_to_rect(
                     Rect::from_min_size(pos2(rect.left(), rect.top() + top), vec2(width, 24.0)),
@@ -185,15 +186,16 @@ pub fn strip_clip_tag_for_display(body: &str) -> String {
 #[expect(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut Ui,
-    mode: InspectorMode,
+    _mode: InspectorMode,
     episode: &Episode,
     turn_idx: usize,
     transport: Transport,
     position: Duration,
     auto_advance: bool,
-    can_previous: bool,
-    can_next: bool,
+    _can_previous: bool,
+    _can_next: bool,
     file_field: &str,
+    note_summary: &str,
     editing: &mut Editing,
     edit_mode: EditMode,
     edited: bool,
@@ -218,30 +220,7 @@ pub fn show(
         [rect.left_top(), rect.left_bottom()],
         egui::Stroke::new(t::BORDER, t::border_default()),
     );
-    let head = Rect::from_min_size(rect.min, vec2(rect.width(), t::INSPECTOR_HEADING_HEIGHT));
-    ui.painter().rect_filled(head, 0, t::bg_raised());
-    view::rule(ui, head);
-    let title_rect = view::inset(head, t::SPACE_16, 0.0);
-    view::line(
-        ui,
-        title_rect,
-        mode.title(),
-        t::bold(t::SECTION_TITLE),
-        t::text_primary(),
-    );
-    let counter = format!("{:03} / {}", turn.index, episode.turns.len());
-    let counter_width = t::text_width(ui, &counter, t::font(t::CAPTION));
-    view::line(
-        ui,
-        Rect::from_min_max(
-            pos2(title_rect.right() - counter_width, title_rect.top()),
-            title_rect.max,
-        ),
-        &counter,
-        t::font(t::CAPTION),
-        t::text_muted(),
-    );
-    let body = Rect::from_min_max(head.left_bottom(), rect.max);
+    let body = rect;
     let mut body_ui = ui.new_child(
         UiBuilder::new()
             .id_salt("inspector_body")
@@ -257,19 +236,16 @@ pub fn show(
         }
         _ => None,
     };
-    egui::ScrollArea::vertical()
-        .id_salt("inspector_scroll")
-        .auto_shrink([false, false])
-        .show(&mut body_ui, |ui| {
-            ui.add_space(t::SPACE_16);
-            ui.spacing_mut().item_spacing.y = t::SPACE_12;
-            if let Some(notice) = picture_notice {
-                ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
-            }
-            if let Some(frame) = picture {
-                if frame.clip.is_some() && matches!(transport, Transport::Playing(_)) {
-                    ui.ctx().request_repaint_after(Duration::from_millis(33));
-                }
+    // Keep the picture above the independently scrollable turn details. Reserve
+    // room for the card even when the available picture is very wide.
+    if let Some(frame) = picture {
+        body_ui.add_space(t::SPACE_8);
+        let picture_height =
+            (body_ui.available_width() * 9.0 / 16.0 + 76.0).min((body.height() - 300.0).max(120.0));
+        body_ui.allocate_ui_with_layout(
+            vec2(body_ui.available_width(), picture_height),
+            Layout::top_down(Align::Min),
+            |ui| {
                 crate::picture::show(
                     ui,
                     frame,
@@ -279,11 +255,102 @@ pub fn show(
                     None,
                     picture_preview,
                 );
+            },
+        );
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("inspector_scroll")
+        .auto_shrink([false, false])
+        .show(&mut body_ui, |ui| {
+            ui.add_space(t::SPACE_16);
+            ui.spacing_mut().item_spacing.y = t::SPACE_12;
+            if let Some(notice) = picture_notice {
+                ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
             }
             if edit_mode == EditMode::Panel && editing.k.new_turn.is_some() {
                 crate::phase_k::new_editor(ui, editing, true);
                 return;
             }
+            egui::Frame::new()
+                .fill(t::bg_surface())
+                .stroke(egui::Stroke::new(1.0, t::border_default()))
+                .corner_radius(t::RADIUS_CONTROL)
+                .inner_margin(12.0)
+                .show(ui, |ui| {
+                    ui.set_min_width((ui.available_width()).max(0.0));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(t::heading(format!("Turn {}", turn.index), t::BODY));
+                        ui.label(t::text(
+                            format!(
+                                "{} → {} · {:.2}s",
+                                view::time(turn.start_ms),
+                                view::time(turn.end_ms),
+                                turn.end_ms.saturating_sub(turn.start_ms) as f64 / 1000.0
+                            ),
+                            t::CAPTION,
+                            t::text_muted(),
+                        ));
+                        let (label, colour) =
+                            view::turn_verification(turn.verification, edited, regenerated);
+                        ui.label(t::text(label, t::CAPTION, colour));
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if t::primary_button(ui, "Regenerate", None, enabled && !editing.busy())
+                            .clicked()
+                        {
+                            editing.k.action =
+                                Some(crate::phase_k::MenuAction::Regenerate(turn_idx));
+                        }
+                        if t::secondary_button(ui, "Repair", None, enabled).clicked() {
+                            action = Some(Action::Repair);
+                        }
+                        if t::secondary_button(ui, "Verify", None, enabled)
+                            .on_hover_text("Verify the episode (existing verification job)")
+                            .clicked()
+                        {
+                            action = Some(Action::Verify);
+                        }
+                        if t::secondary_button(ui, "Edit E", None, enabled).clicked() {
+                            edit_action = Some(editing::Action::Open);
+                        }
+                    });
+                    let chips = crate::table::script_chips(
+                        editing.body(turn_idx).unwrap_or(&turn.first_words),
+                    );
+                    for (label, value) in [
+                        ("Source", chips.book_full.as_deref().unwrap_or("—")),
+                        ("Shot", chips.shot_full.as_deref().unwrap_or("—")),
+                        (
+                            "Verify",
+                            if edited {
+                                "Not verified since the last edit"
+                            } else {
+                                view::turn_verification(turn.verification, false, regenerated).0
+                            },
+                        ),
+                        (
+                            "Note",
+                            if note_summary.is_empty() {
+                                "—"
+                            } else {
+                                note_summary
+                            },
+                        ),
+                    ] {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(t::text(label, t::CAPTION, t::text_subtle()));
+                            ui.label(t::text(
+                                value,
+                                t::CAPTION,
+                                if label == "Note" {
+                                    t::note()
+                                } else {
+                                    t::text_muted()
+                                },
+                            ));
+                        });
+                    }
+                });
             ui.horizontal(|ui| {
                 if ui
                     .selectable_label(
@@ -295,7 +362,10 @@ pub fn show(
                     editing.edit_tab = false;
                 }
                 if ui
-                    .selectable_label(editing.edit_tab, t::text("Edit", t::BODY, t::text_primary()))
+                    .selectable_label(
+                        editing.edit_tab,
+                        t::text("Edit", t::BODY, t::text_primary()),
+                    )
                     .clicked()
                 {
                     edit_action = Some(editing::Action::Open);
@@ -486,30 +556,9 @@ pub fn show(
                 t::BODY,
                 t::accent(),
             ));
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = t::SPACE_8;
-                if t::secondary_button(ui, "↑ Previous", None, can_previous).clicked() {
-                    action = Some(Action::Previous);
-                }
-                if t::secondary_button(ui, "↓ Next", None, can_next).clicked() {
-                    action = Some(Action::Next);
-                }
-            });
-            if t::secondary_button(ui, "Review verification", None, true).clicked() {
+            if ui.button("Review verification").clicked() {
                 action = Some(Action::Review);
             }
-            ui.spacing_mut().item_spacing.y = t::SPACE_2;
-            ui.label(t::text(
-                "Space · Play / pause",
-                t::SECONDARY,
-                t::text_subtle(),
-            ));
-            ui.label(t::text(
-                "↑ ↓ · Select previous / next turn",
-                t::SECONDARY,
-                t::text_subtle(),
-            ));
-            ui.label(t::text("Esc · Stop playback", t::SECONDARY, t::text_subtle()));
             ui.add_space(t::SPACE_16);
         });
     (action, edit_action)

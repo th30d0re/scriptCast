@@ -1,8 +1,8 @@
-use eframe::egui::{self, Color32, CursorIcon, FontId, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use crate::{
     episode::{Speaker, VerificationState},
     theme as t,
 };
+use eframe::egui::{self, Color32, CursorIcon, FontId, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
 /// Result of a pane-boundary drag handle for one frame.
 pub struct SplitterOutcome {
@@ -129,9 +129,9 @@ pub fn time(ms: u64) -> String {
 pub fn duration(ms: u64) -> String {
     format!("{:02}:{:02}", ms / 60000, (ms / 1000) % 60)
 }
-/// Widest `▎<display name>` across speakers in the speaker-label font. `▎` is
-/// not in OpenDyslexic, so it measures as the replacement glyph — roughly the
-/// width of the painted colour bar and its gap.
+/// Widest speaker name in the speaker-label font. The chat list no longer
+/// sizes a column from this; the old timeline still calls it.
+#[expect(dead_code)]
 pub fn speaker_label_width(ui: &Ui, speakers: &[Speaker]) -> f32 {
     speakers.iter().fold(0.0, |widest, speaker| {
         widest.max(t::text_width(
