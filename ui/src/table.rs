@@ -444,14 +444,45 @@ fn find_ranges(
     })
 }
 
-fn heard_line<'a>(turn: &'a Turn, stale: bool, regenerated: bool) -> Option<&'a str> {
+fn heard_line(turn: &Turn, stale: bool, regenerated: bool) -> Option<String> {
     if turn.verification != V::Failed || stale || regenerated {
         return None;
     }
     turn.verify
         .as_ref()
-        .map(|verify| verify.heard.trim())
+        .map(|verify| condense_heard(&verify.heard))
         .filter(|heard| !heard.is_empty())
+}
+
+const HEARD_MAX_CHARS: usize = 220;
+
+/// Whisper loops on silence ("Oh Oh Oh ... Five Five"). Collapse runs of three or more
+/// identical words into "word ×n" and cap the line, so a loop cannot fill the bubble.
+fn condense_heard(heard: &str) -> String {
+    let words: Vec<&str> = heard.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let mut j = i + 1;
+        while j < words.len() && words[j].eq_ignore_ascii_case(words[i]) {
+            j += 1;
+        }
+        if j - i >= 3 {
+            out.push(format!("{} ×{}", words[i], j - i));
+        } else {
+            out.extend(words[i..j].iter().map(|w| (*w).to_owned()));
+        }
+        i = j;
+    }
+    let text = out.join(" ");
+    if text.chars().count() <= HEARD_MAX_CHARS {
+        return text;
+    }
+    let mut cut: String = text.chars().take(HEARD_MAX_CHARS).collect();
+    if let Some(space) = cut.rfind(' ') {
+        cut.truncate(space);
+    }
+    format!("{cut} …")
 }
 
 fn maybe_misheard(episode: &Episode, turn: &Turn, stale: bool, regenerated: bool) -> bool {
@@ -621,7 +652,7 @@ pub fn show(
                 name,
                 transcript.height(),
                 clip.is_some(),
-                heard,
+                heard.as_deref(),
                 misheard,
                 rendering,
                 transcript_width,
@@ -753,7 +784,8 @@ pub fn show(
             let queued = !rendering
                 && turn.verification == V::MissingAudio
                 && progress.is_some_and(|item| !item.completed.contains(&turn.index));
-            let regen = edit_mode == EditMode::Row && edited.contains(&idx);
+            let failed_take = turn.verification == V::Failed && !stale && !regen_flag;
+            let regen = edit_mode == EditMode::Row && (edited.contains(&idx) || failed_take);
             let bubble_x = bubble_left(rect.left(), rect.width(), bubble_w, right_side);
             let mut y = rect.top() + t::CHAT_ROW_GAP;
             if name {
@@ -957,9 +989,13 @@ pub fn show(
             if let Some(icon_rect) = regen_icon {
                 let response = ui
                     .interact(icon_rect, ui.id().with(("regen_icon", idx)), Sense::click())
-                    .on_hover_text("Audio is out of date. Regenerate this turn.");
+                    .on_hover_text(if failed_take {
+                        "Verification failed. Redo this take."
+                    } else {
+                        "Audio is out of date. Regenerate this turn."
+                    });
                 egui::Image::new(t::icon("rotate-cw-16-text"))
-                    .tint(if response.hovered() {
+                    .tint(if response.hovered() || failed_take {
                         t::accent()
                     } else {
                         t::text_subtle()
@@ -1501,5 +1537,23 @@ mod tests {
         let edge = bubble_left(0.0, 160.0, narrow, true);
         assert!(edge >= 0.0);
         assert!(edge + narrow <= 160.0);
+    }
+
+    #[test]
+    fn condense_heard_collapses_loops_and_caps_length() {
+        let loop_text = format!(
+            "this narration uses an ai voice {} {} the end",
+            "Oh ".repeat(40).trim(),
+            "Five ".repeat(50).trim()
+        );
+        assert_eq!(
+            condense_heard(&loop_text),
+            "this narration uses an ai voice Oh ×40 Five ×50 the end"
+        );
+        assert_eq!(condense_heard("one two two three"), "one two two three");
+        let varied: String = (0..100).map(|n| format!("w{n} ")).collect();
+        let out = condense_heard(&varied);
+        assert!(out.ends_with(" …"));
+        assert!(out.chars().count() <= HEARD_MAX_CHARS + 2);
     }
 }
