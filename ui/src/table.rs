@@ -362,6 +362,8 @@ fn bubble_body_height(
     heard: Option<&str>,
     misheard: bool,
     rendering: bool,
+    verdict_controls: bool,
+    human_heard_edit: bool,
     inner_w: f32,
 ) -> f32 {
     let mut height = t::CHAT_ROW_GAP;
@@ -387,6 +389,12 @@ fn bubble_body_height(
     }
     if rendering {
         height += t::SPACE_4 + t::PROGRESS_HEIGHT;
+    }
+    if verdict_controls {
+        height += t::SPACE_8 + t::BUTTON_HEIGHT;
+    }
+    if human_heard_edit {
+        height += t::SPACE_8 + t::BUTTON_HEIGHT;
     }
     height += t::SPACE_4 + meta_line_height(ui);
     height
@@ -425,12 +433,46 @@ impl RowOffsets {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BubbleAction {
     Play(usize),
     Regenerate(usize),
     Note(usize),
     Edit(usize),
+    SoundsRight(usize),
+    Heard(usize),
+    HeardSave,
+    HeardCancel,
+    UndoVerdict(usize),
+}
+
+/// The "I heard…" line. `Some(true)` saves (Enter), `Some(false)` cancels (Escape).
+pub(crate) fn heard_field(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    draft: &mut crate::human_verdicts::Draft,
+) -> Option<bool> {
+    let response = ui.add(
+        egui::TextEdit::singleline(&mut draft.text)
+            .id_salt(salt)
+            .desired_width(f32::INFINITY),
+    );
+    if draft.focus {
+        response.request_focus();
+        draft.focus = false;
+    }
+    if !response.lost_focus() {
+        return None;
+    }
+    ui.input(|input| {
+        if input.key_pressed(egui::Key::Enter) {
+            Some(true)
+        } else if input.key_pressed(egui::Key::Escape) {
+            Some(false)
+        } else {
+            None
+        }
+    })
 }
 
 fn find_ranges(
@@ -445,6 +487,14 @@ fn find_ranges(
 }
 
 fn heard_line(turn: &Turn, stale: bool, regenerated: bool) -> Option<String> {
+    if let Some(applied) = &turn.human_verdict
+        && applied.verdict == crate::human_verdicts::Verdict::AudioWrong
+    {
+        return applied
+            .human_heard
+            .clone()
+            .filter(|heard| !heard.is_empty());
+    }
     if turn.verification != V::Failed || stale || regenerated {
         return None;
     }
@@ -518,6 +568,7 @@ pub fn show(
     edit_mode: EditMode,
     enabled: bool,
     progress: Option<&crate::progress::Progress>,
+    mut draft: Option<&mut crate::human_verdicts::Draft>,
 ) -> (
     Option<(usize, bool)>,
     Option<editing::Action>,
@@ -645,6 +696,7 @@ pub fn show(
         let heard = heard_line(turn, stale, regen_flag);
         let misheard = maybe_misheard(episode, turn, stale, regen_flag);
         let rendering = progress.is_some_and(|item| item.current == Some(turn.index));
+        let verdict_controls = turn.verification == V::Failed || turn.human_verdict.is_some();
         let name = row == 0 || episode.turns[visible[row - 1]].speaker_idx != turn.speaker_idx;
         draft_h
             + bubble_body_height(
@@ -655,6 +707,8 @@ pub fn show(
                 heard.as_deref(),
                 misheard,
                 rendering,
+                verdict_controls,
+                draft.as_ref().is_some_and(|draft| draft.turn == idx),
                 transcript_width,
             )
     });
@@ -708,13 +762,16 @@ pub fn show(
             );
             let ui = &mut row_ui;
             let (rect, response) = ui.allocate_exact_size(row_rect.size(), Sense::click());
-            crate::phase_k::open_row_menu(
+            if crate::phase_k::open_row_menu_with_heard(
                 &response,
                 editing,
                 idx,
                 enabled,
                 editing.k.context_capture && selected == Some(idx),
-            );
+                !episode.turns[idx].wav_paths.is_empty(),
+            ) {
+                bubble_action = Some(BubbleAction::Heard(idx));
+            }
             if editor_turn == Some(idx) {
                 let editor_rect = rect.shrink2(vec2(t::CHAT_SIDE_INSET, t::SPACE_4));
                 let mut editor_ui = ui.new_child(
@@ -866,12 +923,16 @@ pub fn show(
             inner_y = text_rect.bottom();
             if let Some(heard) = heard {
                 inner_y += t::SPACE_4;
-                let heard_h =
-                    t::wrapped_height(ui, &format!("Heard: {heard}"), t::font(t::CAPTION), inner_w);
+                let heard_label = if turn.human_verdict.is_some() {
+                    format!("You heard: {heard}")
+                } else {
+                    format!("Heard: {heard}")
+                };
+                let heard_h = t::wrapped_height(ui, &heard_label, t::font(t::CAPTION), inner_w);
                 paint_wrapped(
                     ui,
                     Rect::from_min_size(pos2(inner_left, inner_y), vec2(inner_w, heard_h)),
-                    &format!("Heard: {heard}"),
+                    &heard_label,
                     t::font(t::CAPTION),
                     t::status_failed(),
                 );
@@ -888,6 +949,48 @@ pub fn show(
                     t::text_muted(),
                 );
                 inner_y += line_h;
+            }
+            if turn.verification == V::Failed || turn.human_verdict.is_some() {
+                inner_y += t::SPACE_8;
+                let controls =
+                    Rect::from_min_size(pos2(inner_left, inner_y), vec2(inner_w, t::BUTTON_HEIGHT));
+                let mut controls_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt(("human_verdict", idx))
+                        .max_rect(controls)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                if turn.human_verdict.is_some() {
+                    if t::secondary_button(&mut controls_ui, "Undo", None, enabled).clicked() {
+                        bubble_action = Some(BubbleAction::UndoVerdict(idx));
+                    }
+                } else {
+                    if t::secondary_button(&mut controls_ui, "Sounds right", None, enabled)
+                        .clicked()
+                    {
+                        bubble_action = Some(BubbleAction::SoundsRight(idx));
+                    }
+                    if t::secondary_button(&mut controls_ui, "I heard…", None, enabled).clicked()
+                    {
+                        bubble_action = Some(BubbleAction::Heard(idx));
+                    }
+                }
+                inner_y += t::BUTTON_HEIGHT;
+            }
+            if let Some(draft) = draft.as_deref_mut().filter(|draft| draft.turn == idx) {
+                inner_y += t::SPACE_8;
+                let edit_rect =
+                    Rect::from_min_size(pos2(inner_left, inner_y), vec2(inner_w, t::BUTTON_HEIGHT));
+                let mut edit_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt(("human_heard_edit", idx))
+                        .max_rect(edit_rect),
+                );
+                match heard_field(&mut edit_ui, ("human_heard_field", idx), draft) {
+                    Some(true) => bubble_action = Some(BubbleAction::HeardSave),
+                    Some(false) => bubble_action = Some(BubbleAction::HeardCancel),
+                    None => {}
+                }
             }
             if rendering {
                 inner_y += t::SPACE_4;
@@ -952,6 +1055,14 @@ pub fn show(
             }
             let mark = if rendering {
                 None
+            } else if turn.human_verdict.as_ref().is_some_and(|verdict| {
+                verdict.verdict == crate::human_verdicts::Verdict::SoundsRight
+            }) {
+                Some(("✓ you", t::status_passed()))
+            } else if turn.human_verdict.as_ref().is_some_and(|verdict| {
+                verdict.verdict == crate::human_verdicts::Verdict::AudioWrong
+            }) {
+                Some(("confirmed by you", t::status_failed()))
             } else if turn.verification == V::Passed
                 && !stale
                 && !edited.contains(&idx)
@@ -982,6 +1093,7 @@ pub fn show(
                     idx,
                     playing == Some(idx),
                     enabled,
+                    !turn.wav_paths.is_empty(),
                     editing,
                     &mut bubble_action,
                 );
@@ -1246,6 +1358,7 @@ fn paint_action_strip(
     idx: usize,
     playing: bool,
     enabled: bool,
+    has_audio: bool,
     editing: &mut Editing,
     action: &mut Option<BubbleAction>,
 ) -> bool {
@@ -1259,7 +1372,15 @@ fn paint_action_strip(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     strip_ui.spacing_mut().item_spacing.x = t::SPACE_2;
-    paint_actions(&mut strip_ui, idx, playing, enabled, editing, action)
+    paint_actions(
+        &mut strip_ui,
+        idx,
+        playing,
+        enabled,
+        has_audio,
+        editing,
+        action,
+    )
 }
 
 fn action_strip_rect(bubble: Rect) -> Rect {
@@ -1282,6 +1403,7 @@ fn paint_actions(
     idx: usize,
     playing: bool,
     enabled: bool,
+    has_audio: bool,
     editing: &mut Editing,
     action: &mut Option<BubbleAction>,
 ) -> bool {
@@ -1326,6 +1448,14 @@ fn paint_actions(
     let more = mini_label(&mut strip_ui, "…").on_hover_text("More");
     egui::Popup::menu(&more).show(|ui| {
         ui.set_min_width(t::CONTEXT_MENU_WIDTH);
+        if ui
+            .add_enabled(has_audio && enabled, egui::Button::new("I heard…"))
+            .clicked()
+        {
+            *action = Some(BubbleAction::Heard(idx));
+            egui::Popup::close_id(ui.ctx(), more.id);
+        }
+        ui.separator();
         crate::phase_k::menu(ui, editing, idx, enabled);
     });
     if more.clicked() {
@@ -1555,5 +1685,41 @@ mod tests {
         let out = condense_heard(&varied);
         assert!(out.ends_with(" …"));
         assert!(out.chars().count() <= HEARD_MAX_CHARS + 2);
+    }
+
+    #[test]
+    fn heard_field_takes_typing_then_saves_on_enter() {
+        let ctx = egui::Context::default();
+        let mut draft = crate::human_verdicts::Draft {
+            turn: 0,
+            text: "one".into(),
+            in_card: false,
+            focus: true,
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut frame = |events: Vec<egui::Event>, draft: &mut crate::human_verdicts::Draft| {
+            let mut result = None;
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| result = heard_field(ui, "test", draft));
+            output.textures_delta.clear();
+            result
+        };
+        assert_eq!(frame(vec![], &mut draft), None);
+        assert_eq!(frame(vec![], &mut draft), None);
+        assert_eq!(
+            frame(vec![egui::Event::Text(" two".into())], &mut draft),
+            None
+        );
+        assert!(draft.text.contains("two"), "{}", draft.text);
+        assert_eq!(frame(vec![key(egui::Key::Enter)], &mut draft), Some(true));
     }
 }

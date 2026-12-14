@@ -94,6 +94,8 @@ pub struct VerifyResult {
     #[serde(default)]
     pub score: Option<f64>,
     #[serde(default)]
+    pub worst_run: Option<serde_json::Value>,
+    #[serde(default)]
     pub expected: String,
     #[serde(default)]
     pub heard: String,
@@ -127,8 +129,10 @@ pub struct Turn {
     pub end_ms: u64,
     pub first_words: String,
     pub wav_paths: Vec<PathBuf>,
+    pub audio_hashes: Vec<String>,
     pub verify: Option<VerifyResult>,
     pub verification: VerificationState,
+    pub human_verdict: Option<crate::human_verdicts::Applied>,
 }
 #[derive(Clone, Debug)]
 pub struct Episode {
@@ -345,6 +349,12 @@ impl Episode {
                 }
             }
         });
+        let verdict_dir = voices_path
+            .as_deref()
+            .and_then(crate::review::project_dir_from_voices)
+            .unwrap_or_else(|| dir.clone());
+        let verdicts =
+            crate::human_verdicts::load(&verdict_dir.join("human_verdicts.jsonl"), &mut warnings);
         let mut speakers = Vec::new();
         // Manifest speaker order is authoritative, including speakers with no current turns.
         for s in &manifest.speakers {
@@ -395,6 +405,16 @@ impl Episode {
                 .iter()
                 .map(|s| absolute(&dir.join(&s.segment_wav)))
                 .collect();
+            // Hashing reads the whole take, so only turns with a saved verdict pay for it.
+            let mut audio_hashes = Vec::new();
+            if verdicts.keys().any(|(id, _)| *id == t.turn_id) {
+                for path in &wav_paths {
+                    match crate::human_verdicts::hash_file(path) {
+                        Ok(hash) => audio_hashes.push(hash),
+                        Err(error) => warnings.push(format!("{}: {error}", path.display())),
+                    }
+                }
+            }
             let verify = verification.remove(&t.turn_id);
             let status = if wav_paths.is_empty() || wav_paths.iter().any(|p| !p.is_file()) {
                 VerificationState::MissingAudio
@@ -405,7 +425,7 @@ impl Episode {
                     None => VerificationState::NotVerified,
                 }
             };
-            turns.push(Turn {
+            let mut turn = Turn {
                 index: t.turn_index,
                 id: t.turn_id.clone(),
                 speaker_idx,
@@ -413,9 +433,27 @@ impl Episode {
                 end_ms: t.end_ms,
                 first_words: words.get(&t.turn_index).cloned().unwrap_or_default(),
                 wav_paths,
+                audio_hashes,
                 verify,
                 verification: status,
-            });
+                human_verdict: None,
+            };
+            let applied = (turn.audio_hashes.len() == turn.wav_paths.len()
+                && !turn.audio_hashes.is_empty())
+                .then(|| {
+                    verdicts
+                        .get(&(turn.id.clone(), turn.audio_hashes.clone()))
+                        .filter(|applied| {
+                            crate::human_verdicts::same_words(
+                                &applied.expected_text,
+                                crate::human_verdicts::expected(&turn),
+                            )
+                        })
+                        .cloned()
+                })
+                .flatten();
+            crate::human_verdicts::apply(&mut turn, applied);
+            turns.push(turn);
         }
         if !verification.is_empty() {
             let mut stale_ids: Vec<_> = verification.keys().map(String::as_str).collect();

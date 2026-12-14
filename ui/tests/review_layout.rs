@@ -113,3 +113,30 @@ fn review_tabs_and_card_fit_narrow_and_wide_windows() {
         assert!(h.get_all_by_role(Role::TextInput).next().is_some());
     }
 }
+
+#[test]
+fn picture_height_follows_width_and_respects_drag_bounds() {
+    let narrow = scriptcast_ui::review_picture_slot_height(360.0, 900.0, None);
+    let wide = scriptcast_ui::review_picture_slot_height(720.0, 900.0, None);
+    assert!(wide > narrow);
+    assert_eq!(
+        scriptcast_ui::review_picture_slot_height(720.0, 500.0, Some(10_000.0)),
+        380.0
+    );
+    assert_eq!(
+        scriptcast_ui::review_picture_slot_height(720.0, 500.0, Some(20.0)),
+        120.0
+    );
+}
+
+#[test]
+fn full_screen_shortcut_toggles_picture_only_view() {
+    let mut h = harness(1100.0);
+    assert!(h.query_by_label("Transcript").is_some());
+    h.key_press(egui::Key::F);
+    h.run_steps(2);
+    assert!(h.query_by_label("Transcript").is_none());
+    h.key_press(egui::Key::F);
+    h.run_steps(2);
+    assert!(h.query_by_label("Transcript").is_some());
+}

@@ -129,6 +129,35 @@ pub fn open_row_menu(
     });
 }
 
+/// Transcript row context menu with the audio-specific human hearing action.
+pub fn open_row_menu_with_heard(
+    response: &egui::Response,
+    editing: &mut editing::Editing,
+    index: usize,
+    enabled: bool,
+    capture: bool,
+    has_audio: bool,
+) -> bool {
+    let mut heard = false;
+    let mut popup = egui::Popup::context_menu(response).width(t::CONTEXT_MENU_WIDTH);
+    if capture {
+        popup = popup.at_position(response.rect.left_bottom()).open(true);
+    }
+    popup.show(|ui| {
+        ui.set_min_width(t::CONTEXT_MENU_WIDTH);
+        if ui
+            .add_enabled(has_audio && enabled, egui::Button::new("I heard…"))
+            .clicked()
+        {
+            heard = true;
+            egui::Popup::close_id(ui.ctx(), response.id);
+        }
+        ui.separator();
+        menu(ui, editing, index, enabled);
+    });
+    heard
+}
+
 pub fn menu(ui: &mut Ui, editing: &mut editing::Editing, index: usize, enabled: bool) {
     let count = editing.turns.as_ref().map_or(0, |s| s.turns.len());
     let enabled = enabled

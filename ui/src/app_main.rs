@@ -97,6 +97,9 @@ struct Preferences {
     /// Inspector pane width for every mode; `None` uses each mode's default.
     #[serde(default)]
     inspector_width: Option<f32>,
+    /// Height of the picture block above the selected-turn details.
+    #[serde(default)]
+    picture_height: Option<f32>,
     /// When true the review table uses the full width (side panel hidden).
     #[serde(default)]
     inspector_hidden: bool,
@@ -137,6 +140,7 @@ impl Default for Preferences {
             output_device: None,
             timeline_height: None,
             inspector_width: None,
+            picture_height: None,
             inspector_hidden: false,
             appearance: t::Appearance::default(),
             edit_mode: editing::EditMode::default(),
@@ -368,6 +372,12 @@ pub struct Browser {
     pub(crate) harness: bool,
     /// Shot list for the episode currently open. Absent when the project names none.
     picture: picture::Source,
+    /// The open one-line human hearing check, if any.
+    human_heard: Option<crate::human_verdicts::Draft>,
+    /// Picture-only window mode. The viewport's prior fullscreen state is restored on exit.
+    picture_fullscreen: bool,
+    picture_was_fullscreen: bool,
+    picture_fullscreen_since: Option<Instant>,
     picture_for: Option<PathBuf>,
     /// Last still drawn in the inspector, keyed by path and mtime.
     picture_tex: Option<(PathBuf, SystemTime, egui::TextureHandle)>,
@@ -690,6 +700,122 @@ impl Browser {
         if let Some(e) = &self.episode {
             self.open(e.dir.clone(), ctx);
         }
+    }
+
+    fn start_human_heard(&mut self, turn: usize, in_card: bool, ctx: &egui::Context) {
+        let Some(text) = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(turn))
+            .map(crate::human_verdicts::expected)
+        else {
+            return;
+        };
+        self.human_heard = Some(crate::human_verdicts::Draft {
+            turn,
+            text: text.to_owned(),
+            in_card,
+            focus: true,
+        });
+        self.select(turn);
+        ctx.request_repaint();
+    }
+
+    fn save_human_heard(&mut self) {
+        let Some(draft) = self.human_heard.take() else {
+            return;
+        };
+        let sounds_right = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(draft.turn))
+            .is_some_and(|item| {
+                crate::human_verdicts::same_words(
+                    crate::human_verdicts::expected(item),
+                    &draft.text,
+                )
+            });
+        let verdict = if sounds_right {
+            crate::human_verdicts::Verdict::SoundsRight
+        } else {
+            crate::human_verdicts::Verdict::AudioWrong
+        };
+        let heard = (!sounds_right).then(|| draft.text.trim().to_owned());
+        self.record_human_verdict(draft.turn, verdict, heard);
+    }
+
+    fn record_human_verdict(
+        &mut self,
+        turn: usize,
+        verdict: crate::human_verdicts::Verdict,
+        human_heard: Option<String>,
+    ) {
+        let Some(episode) = self.episode.as_ref() else {
+            return;
+        };
+        let Some(item) = episode.turns.get(turn) else {
+            return;
+        };
+        let project_dir = episode
+            .voices_path
+            .as_deref()
+            .and_then(crate::review::project_dir_from_voices)
+            .unwrap_or_else(|| episode.dir.clone());
+        let result = crate::human_verdicts::append(
+            &project_dir.join("human_verdicts.jsonl"),
+            &crate::human_verdicts::default_training_root(),
+            &episode.manifest.episode_id,
+            item,
+            verdict,
+            human_heard.clone(),
+        );
+        let record = match result {
+            Ok(record) => record,
+            Err(error) => {
+                self.audio_notice = Some(format!("Could not save human verdict: {error}"));
+                return;
+            }
+        };
+        let item = &mut self.episode.as_mut().unwrap().turns[turn];
+        if verdict == crate::human_verdicts::Verdict::Undo {
+            item.human_verdict = None;
+            item.verification = crate::human_verdicts::checker_state(item);
+        } else {
+            crate::human_verdicts::apply(
+                item,
+                Some(crate::human_verdicts::Applied {
+                    expected_text: record.expected_text,
+                    verdict,
+                    human_heard,
+                }),
+            );
+        }
+        if verdict == crate::human_verdicts::Verdict::SoundsRight {
+            self.jobs.selected.remove(&turn);
+        }
+        if self.episode.as_ref().unwrap().count(V::Failed) == 0 {
+            self.filters.failed_only = false;
+        }
+        self.table_cache = table::TextCache::default();
+    }
+
+    fn set_picture_fullscreen(&mut self, ctx: &egui::Context, enabled: bool) {
+        if self.picture_fullscreen == enabled {
+            return;
+        }
+        if enabled {
+            self.picture_was_fullscreen =
+                ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            self.picture_fullscreen_since = Some(Instant::now());
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(
+                self.picture_was_fullscreen,
+            ));
+            self.picture_fullscreen_since = None;
+        }
+        self.picture_fullscreen = enabled;
+        ctx.request_repaint();
     }
     fn poll_load(&mut self, ctx: &egui::Context) {
         let Some(pending) = &self.pending else {
@@ -1607,6 +1733,34 @@ impl Browser {
         if ctx.text_edit_focused() {
             return;
         }
+        let (fullscreen, sounds_right, heard) = ctx.input_mut(|input| {
+            (
+                input.consume_key(egui::Modifiers::NONE, egui::Key::F),
+                input.consume_key(egui::Modifiers::NONE, egui::Key::G),
+                input.consume_key(egui::Modifiers::NONE, egui::Key::H),
+            )
+        });
+        if fullscreen && (self.picture_fullscreen || self.selected.is_some()) {
+            self.set_picture_fullscreen(ctx, !self.picture_fullscreen);
+        }
+        if sounds_right
+            && let Some(turn) = self.selected
+            && self.episode.as_ref().is_some_and(|episode| {
+                episode.turns[turn].verification == V::Failed
+                    && !episode.turns[turn].wav_paths.is_empty()
+            })
+        {
+            self.record_human_verdict(turn, crate::human_verdicts::Verdict::SoundsRight, None);
+        }
+        if heard
+            && let Some(turn) = self.selected
+            && self
+                .episode
+                .as_ref()
+                .is_some_and(|episode| !episode.turns[turn].wav_paths.is_empty())
+        {
+            self.start_human_heard(turn, false, ctx);
+        }
         let (toggle_notes, add_note) = ctx.input_mut(|i| {
             (
                 i.consume_key(egui::Modifiers::SHIFT, egui::Key::N),
@@ -1682,7 +1836,11 @@ impl Browser {
             self.jobs.mode = Some(InspectorMode::SelectedTurn);
         }
         if escape {
-            if self.pair_open {
+            if self.human_heard.is_some() {
+                self.human_heard = None;
+            } else if self.picture_fullscreen {
+                self.set_picture_fullscreen(ctx, false);
+            } else if self.pair_open {
                 self.pair_open = false;
             } else if self.settings_open {
                 self.settings_open = false;
@@ -2656,8 +2814,47 @@ impl Browser {
     }
 }
 impl Browser {
+    fn show_fullscreen_picture(&mut self, ui: &mut Ui) {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0, egui::Color32::BLACK);
+        let Some(turn) = self.selected else {
+            return;
+        };
+        let position = self.audio_position();
+        let Some(frame) = self.picture_frame(turn, position) else {
+            return;
+        };
+        let motion = if self.harness {
+            None
+        } else if let Some(path) = frame.clip.as_ref() {
+            let rect = ui.max_rect();
+            let (decode_w, decode_h) =
+                picture::Preview::P1080.decode_size(rect.width(), rect.height());
+            self.motion
+                .present(ui.ctx(), path, frame.clip_ms, decode_w, decode_h)
+        } else {
+            self.motion.idle();
+            None
+        };
+        if picture::show_fullscreen(
+            ui,
+            &frame,
+            self.preferences.picture_youtube,
+            &mut self.picture_tex,
+            motion.as_ref(),
+            self.picture_fullscreen_since
+                .is_some_and(|started| started.elapsed() < Duration::from_secs(4)),
+        ) {
+            self.set_picture_fullscreen(ui.ctx(), false);
+        }
+    }
+
     /// AI sidebar (R7) on the left, the rest of the app beside it.
     fn show(&mut self, ui: &mut Ui) {
+        if self.picture_fullscreen {
+            self.show_main_fullscreen(ui);
+            return;
+        }
         if ui.ctx().input_mut(|i| {
             i.consume_key(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
@@ -2981,6 +3178,7 @@ impl Browser {
                     self.preferences.edit_mode,
                     !self.jobs.busy() && self.pending.is_none(),
                     render_progress.as_ref(),
+                    self.human_heard.as_mut().filter(|draft| !draft.in_card),
                 )
             };
             self.edit_action(edit_action, &ctx);
@@ -3022,6 +3220,17 @@ impl Browser {
                         }
                     }
                     table::BubbleAction::Edit(idx) => self.open_editor(idx),
+                    table::BubbleAction::SoundsRight(idx) => self.record_human_verdict(
+                        idx,
+                        crate::human_verdicts::Verdict::SoundsRight,
+                        None,
+                    ),
+                    table::BubbleAction::Heard(idx) => self.start_human_heard(idx, false, &ctx),
+                    table::BubbleAction::HeardSave => self.save_human_heard(),
+                    table::BubbleAction::HeardCancel => self.human_heard = None,
+                    table::BubbleAction::UndoVerdict(idx) => {
+                        self.record_human_verdict(idx, crate::human_verdicts::Verdict::Undo, None)
+                    }
                 }
             }
             if let Some((i, double)) = clicked {
@@ -3072,6 +3281,7 @@ impl Browser {
                     };
                     let mut youtube = self.preferences.picture_youtube;
                     let mut preview = self.preferences.picture_preview;
+                    let mut picture_height = self.preferences.picture_height;
                     let edit_mode = self.preferences.edit_mode;
                     let read_along = self.preferences.read_along;
                     let auto_advance = self.preferences.auto_advance;
@@ -3109,9 +3319,14 @@ impl Browser {
                         &mut self.picture_tex,
                         motion.as_ref(),
                         &mut preview,
+                        self.human_heard
+                            .as_mut()
+                            .filter(|draft| draft.in_card && draft.turn == turn),
+                        &mut picture_height,
                     );
                     self.preferences.picture_youtube = youtube;
                     self.preferences.picture_preview = preview;
+                    self.preferences.picture_height = picture_height;
                     self.edit_action(edit_action, &ctx);
                     match action {
                         Some(inspector::Action::Repair) => self.request_job(
@@ -3142,6 +3357,24 @@ impl Browser {
                         }
                         Some(inspector::Action::RunClipTranscripts) => {
                             self.request_job(crate::runner::Preset::ClipTranscripts, None, &ctx);
+                        }
+                        Some(inspector::Action::SoundsRight) => self.record_human_verdict(
+                            turn,
+                            crate::human_verdicts::Verdict::SoundsRight,
+                            None,
+                        ),
+                        Some(inspector::Action::Heard) => {
+                            self.start_human_heard(turn, true, &ctx)
+                        }
+                        Some(inspector::Action::HeardSave) => self.save_human_heard(),
+                        Some(inspector::Action::HeardCancel) => self.human_heard = None,
+                        Some(inspector::Action::UndoVerdict) => self.record_human_verdict(
+                            turn,
+                            crate::human_verdicts::Verdict::Undo,
+                            None,
+                        ),
+                        Some(inspector::Action::Fullscreen) => {
+                            self.set_picture_fullscreen(&ctx, true)
                         }
                         None => {}
                     }
@@ -3248,6 +3481,15 @@ impl Browser {
             self.notes.fill_line(line);
         }
         self.notes.show_composer(&ctx);
+    }
+
+    fn show_main_fullscreen(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if let Some(waveforms) = self.waveforms.as_mut() {
+            waveforms.poll();
+        }
+        self.shortcuts(&ctx);
+        self.show_fullscreen_picture(ui);
     }
 }
 impl eframe::App for Browser {

@@ -53,6 +53,36 @@ pub enum Action {
     Review,
     RunReadAlong,
     RunClipTranscripts,
+    SoundsRight,
+    Heard,
+    HeardSave,
+    HeardCancel,
+    UndoVerdict,
+    Fullscreen,
+}
+
+/// Height of the picture block. With no persisted drag it follows the pane width;
+/// a custom height remains bounded so at least 120 px of details stays reachable.
+pub fn picture_slot_height(width: f32, body_height: f32, custom: Option<f32>) -> f32 {
+    let max_height = (body_height - 120.0).max(120.0);
+    let default_height = (width * 9.0 / 16.0 + 76.0)
+        .min(max_height)
+        .min((body_height - 200.0).max(120.0));
+    custom.unwrap_or(default_height).clamp(120.0, max_height)
+}
+
+fn verification_label(
+    turn: &crate::episode::Turn,
+    edited: bool,
+    regenerated: bool,
+) -> (&'static str, egui::Color32) {
+    match turn.human_verdict.as_ref().map(|item| item.verdict) {
+        Some(crate::human_verdicts::Verdict::SoundsRight) => ("✓ you", t::status_passed()),
+        Some(crate::human_verdicts::Verdict::AudioWrong) => {
+            ("confirmed by you", t::status_failed())
+        }
+        _ => view::turn_verification(turn.verification, edited, regenerated),
+    }
 }
 
 /// The inspector's text field: TRANSCRIPT only when this turn has a
@@ -212,6 +242,8 @@ pub fn show(
     )>,
     picture_motion: Option<&egui::TextureHandle>,
     picture_preview: &mut crate::picture::Preview,
+    human_heard: Option<&mut crate::human_verdicts::Draft>,
+    picture_height: &mut Option<f32>,
 ) -> (Option<Action>, Option<editing::Action>) {
     let turn = &episode.turns[turn_idx];
     let speaker = &episode.speakers[turn.speaker_idx];
@@ -240,13 +272,14 @@ pub fn show(
     // room for the card even when the available picture is very wide.
     if let Some(frame) = picture {
         body_ui.add_space(t::SPACE_8);
-        let picture_height =
-            (body_ui.available_width() * 9.0 / 16.0 + 76.0).min((body.height() - 300.0).max(120.0));
+        let max_height = (body.height() - 120.0).max(120.0);
+        let slot_height =
+            picture_slot_height(body_ui.available_width(), body.height(), *picture_height);
         body_ui.allocate_ui_with_layout(
-            vec2(body_ui.available_width(), picture_height),
+            vec2(body_ui.available_width(), slot_height),
             Layout::top_down(Align::Min),
             |ui| {
-                crate::picture::show(
+                if crate::picture::show(
                     ui,
                     frame,
                     picture_youtube,
@@ -254,9 +287,23 @@ pub fn show(
                     picture_motion,
                     None,
                     picture_preview,
-                );
+                ) {
+                    action = Some(Action::Fullscreen);
+                }
             },
         );
+        let splitter = view::splitter_horizontal(
+            ui,
+            "picture_splitter",
+            body_ui.min_rect().bottom(),
+            body.left(),
+            body.right(),
+        );
+        if splitter.reset {
+            *picture_height = None;
+        } else if splitter.drag_delta != 0.0 {
+            *picture_height = Some((slot_height + splitter.drag_delta).clamp(120.0, max_height));
+        }
     }
     egui::ScrollArea::vertical()
         .id_salt("inspector_scroll")
@@ -290,8 +337,7 @@ pub fn show(
                             t::CAPTION,
                             t::text_muted(),
                         ));
-                        let (label, colour) =
-                            view::turn_verification(turn.verification, edited, regenerated);
+                        let (label, colour) = verification_label(turn, edited, regenerated);
                         ui.label(t::text(label, t::CAPTION, colour));
                     });
                     ui.horizontal_wrapped(|ui| {
@@ -314,6 +360,44 @@ pub fn show(
                             edit_action = Some(editing::Action::Open);
                         }
                     });
+                    if turn.verification == crate::episode::VerificationState::Failed
+                        || turn.human_verdict.is_some()
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            if turn.human_verdict.is_some() {
+                                if t::secondary_button(ui, "Undo", None, enabled).clicked() {
+                                    action = Some(Action::UndoVerdict);
+                                }
+                            } else {
+                                if t::secondary_button(ui, "Sounds right G", None, enabled)
+                                    .clicked()
+                                {
+                                    action = Some(Action::SoundsRight);
+                                }
+                                if t::secondary_button(ui, "I heard… H", None, enabled).clicked()
+                                {
+                                    action = Some(Action::Heard);
+                                }
+                            }
+                        });
+                    }
+                    if let Some(draft) = human_heard {
+                        match crate::table::heard_field(ui, "inspector_human_heard", draft) {
+                            Some(true) => action = Some(Action::HeardSave),
+                            Some(false) => action = Some(Action::HeardCancel),
+                            None => {}
+                        }
+                    }
+                    if let Some(heard) = turn
+                        .human_verdict
+                        .as_ref()
+                        .and_then(|verdict| verdict.human_heard.as_deref())
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(t::text("You heard", t::CAPTION, t::text_subtle()));
+                            ui.label(t::text(heard, t::CAPTION, t::status_failed()));
+                        });
+                    }
                     let chips = crate::table::script_chips(
                         editing.body(turn_idx).unwrap_or(&turn.first_words),
                     );
@@ -325,7 +409,7 @@ pub fn show(
                             if edited {
                                 "Not verified since the last edit"
                             } else {
-                                view::turn_verification(turn.verification, false, regenerated).0
+                                verification_label(turn, false, regenerated).0
                             },
                         ),
                         (
@@ -384,8 +468,7 @@ pub fn show(
                         .color(colour),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let (label, colour) =
-                        view::turn_verification(turn.verification, edited, regenerated);
+                    let (label, colour) = verification_label(turn, edited, regenerated);
                     ui.label(t::text(label, t::SECONDARY, colour));
                 });
             });

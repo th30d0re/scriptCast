@@ -394,6 +394,15 @@ pub(crate) fn fit_16_9(max_w: f32, max_h: f32) -> (f32, f32) {
     (width, height)
 }
 
+pub(crate) fn fit_aspect(max_w: f32, max_h: f32, landscape: bool) -> (f32, f32) {
+    if landscape {
+        fit_16_9(max_w, max_h)
+    } else {
+        let (height, width) = fit_16_9(max_h, max_w);
+        (width, height)
+    }
+}
+
 /// Draw the slot. `motion` is the run frame under the playhead, when one has
 /// been decoded. `youtube` only chooses which files the next frame reads.
 pub fn show(
@@ -404,39 +413,48 @@ pub fn show(
     motion: Option<&egui::TextureHandle>,
     file_px: Option<[usize; 2]>,
     preview: &mut Preview,
-) {
+) -> bool {
+    let mut fullscreen = false;
     ui.horizontal_wrapped(|ui| {
         ui.selectable_value(youtube, true, "YouTube 16:9");
         ui.selectable_value(youtube, false, "Reel 9:16");
         for (setting, label) in [(Preview::P720, "720p"), (Preview::P1080, "1080p")] {
             ui.selectable_value(preview, setting, label);
         }
+        if ui.button("Full screen  F").clicked() {
+            fullscreen = true;
+        }
     });
     let caption_h = t::BODY + t::SPACE_8;
     let avail_h = ui.available_height() - caption_h - t::SPACE_8;
-    let (width, height) = fit_16_9(ui.available_width(), avail_h);
+    let (width, height) = fit_aspect(ui.available_width(), avail_h, *youtube);
     let mut drawn_size = file_px;
-    if let Some(handle) = motion {
-        drawn_size = drawn_size.or(Some(handle.size()));
-        ui.add(
-            egui::Image::from_texture(handle)
-                .maintain_aspect_ratio(true)
-                .fit_to_exact_size(vec2(width, height))
-                .corner_radius(t::RADIUS_CONTROL),
-        );
-    } else if let Some(path) = frame.still.clone()
-        && let Some(handle) = cached(ui.ctx(), texture, &path)
-    {
-        drawn_size = Some(handle.size());
-        ui.add(
-            egui::Image::from_texture(&handle)
-                .maintain_aspect_ratio(true)
-                .fit_to_exact_size(vec2(width, height))
-                .corner_radius(t::RADIUS_CONTROL),
-        );
-    } else {
-        empty(ui, frame, width, height);
-    }
+    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+        let response = if let Some(handle) = motion {
+            drawn_size = drawn_size.or(Some(handle.size()));
+            ui.add(
+                egui::Image::from_texture(handle)
+                    .maintain_aspect_ratio(true)
+                    .fit_to_exact_size(vec2(width, height))
+                    .corner_radius(t::RADIUS_CONTROL)
+                    .sense(Sense::click()),
+            )
+        } else if let Some(path) = frame.still.clone()
+            && let Some(handle) = cached(ui.ctx(), texture, &path)
+        {
+            drawn_size = Some(handle.size());
+            ui.add(
+                egui::Image::from_texture(&handle)
+                    .maintain_aspect_ratio(true)
+                    .fit_to_exact_size(vec2(width, height))
+                    .corner_radius(t::RADIUS_CONTROL)
+                    .sense(Sense::click()),
+            )
+        } else {
+            empty(ui, frame, width, height)
+        };
+        fullscreen |= response.double_clicked();
+    });
     if frame.hold {
         ui.label(t::text("SHOT", t::FIELD_LABEL, t::text_muted()).font(t::bold(t::FIELD_LABEL)));
         let size = drawn_size
@@ -457,6 +475,51 @@ pub fn show(
             t::text_muted(),
         ));
     }
+    fullscreen
+}
+
+/// Picture-only stage used while the viewport is in native full screen.
+pub fn show_fullscreen(
+    ui: &mut Ui,
+    frame: &Frame,
+    landscape: bool,
+    texture: &mut Option<(PathBuf, SystemTime, egui::TextureHandle)>,
+    motion: Option<&egui::TextureHandle>,
+    show_hint: bool,
+) -> bool {
+    let rect = ui.max_rect();
+    ui.painter().rect_filled(rect, 0, egui::Color32::BLACK);
+    let (width, height) = fit_aspect(rect.width(), rect.height(), landscape);
+    let image_rect = Rect::from_center_size(rect.center(), vec2(width, height));
+    if let Some(handle) = motion {
+        egui::Image::from_texture(handle)
+            .maintain_aspect_ratio(true)
+            .fit_to_exact_size(image_rect.size())
+            .paint_at(ui, image_rect);
+    } else if let Some(path) = frame.still.as_deref()
+        && let Some(handle) = cached(ui.ctx(), texture, path)
+    {
+        egui::Image::from_texture(&handle)
+            .maintain_aspect_ratio(true)
+            .fit_to_exact_size(image_rect.size())
+            .paint_at(ui, image_rect);
+    }
+    let response = ui.interact(
+        image_rect,
+        ui.id().with("fullscreen_picture"),
+        Sense::click(),
+    );
+    if show_hint {
+        let hint = "Esc or F to exit  ·  Space plays/pauses  ·  ↑ ↓ changes turn";
+        ui.painter().text(
+            pos2(rect.center().x, rect.bottom() - 28.0),
+            Align2::CENTER_CENTER,
+            hint,
+            t::font(t::SECONDARY),
+            egui::Color32::from_white_alpha(190),
+        );
+    }
+    response.double_clicked()
 }
 
 fn cached(
@@ -502,8 +565,8 @@ fn fit_still(image: image::DynamicImage) -> image::RgbaImage {
         .to_rgba8()
 }
 
-fn empty(ui: &mut Ui, frame: &Frame, width: f32, height: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+fn empty(ui: &mut Ui, frame: &Frame, width: f32, height: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let painter = ui.painter();
     painter.rect_filled(rect, t::RADIUS_CONTROL, t::bg_window());
     dash_rect(painter, rect, Stroke::new(1.0, t::border_default()));
@@ -529,6 +592,7 @@ fn empty(ui: &mut Ui, frame: &Frame, width: f32, height: f32) {
         t::font(t::BODY),
         t::text_subtle(),
     );
+    response
 }
 
 fn dash_rect(painter: &egui::Painter, rect: Rect, stroke: Stroke) {
