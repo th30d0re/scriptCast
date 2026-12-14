@@ -12,6 +12,7 @@ pub mod episode;
 pub mod episode_lock;
 pub mod find;
 pub mod human_verdicts;
+pub mod live_refresh;
 pub mod mix;
 pub mod new_episode;
 pub mod not_heard;

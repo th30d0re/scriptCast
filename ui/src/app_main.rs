@@ -73,6 +73,14 @@ struct RecentEpisode {
     turns: usize,
     total_ms: u64,
 }
+const LIVE_TICK: Duration = Duration::from_secs(1);
+
+/// A background re-read started because files changed.
+struct LiveLoad {
+    receiver: mpsc::Receiver<Result<Episode, LoadError>>,
+    stamp: crate::live_refresh::Stamp,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Preferences {
@@ -372,6 +380,10 @@ pub struct Browser {
     pub(crate) harness: bool,
     /// Shot list for the episode currently open. Absent when the project names none.
     picture: picture::Source,
+    /// Watches the open episode's files; see `poll_live`.
+    live: Option<crate::live_refresh::Watch>,
+    live_next: Option<Instant>,
+    live_load: Option<LiveLoad>,
     /// The open one-line human hearing check, if any.
     human_heard: Option<crate::human_verdicts::Draft>,
     /// Picture-only window mode. The viewport's prior fullscreen state is restored on exit.
@@ -835,6 +847,126 @@ impl Browser {
             Err(error) => self.error = Some((path, error.to_string())),
         }
     }
+    fn live_stamp(episode: &Episode) -> crate::live_refresh::Stamp {
+        let verdicts = episode
+            .voices_path
+            .as_deref()
+            .and_then(crate::review::project_dir_from_voices)
+            .unwrap_or_else(|| episode.dir.clone())
+            .join("human_verdicts.jsonl");
+        crate::live_refresh::Stamp::take(&episode.dir, &verdicts, episode.script_path.as_deref())
+    }
+
+    /// Once a second, fold changes made on disk into the open window.
+    fn poll_live(&mut self, ctx: &egui::Context) {
+        if self.harness || self.capture.is_some() || self.pending.is_some() {
+            return;
+        }
+        if let Some(load) = &self.live_load {
+            match load.receiver.try_recv() {
+                Ok(result) => {
+                    let load = self.live_load.take().expect("live load");
+                    // A failed read is dropped; the next write raises it again.
+                    if let Ok(fresh) = result
+                        && !self.apply_live_results(fresh)
+                    {
+                        self.reload(ctx);
+                    }
+                    if let Some(watch) = self.live.as_mut() {
+                        watch.accept(load.stamp);
+                    }
+                    ctx.request_repaint();
+                }
+                Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(LIVE_TICK),
+                Err(mpsc::TryRecvError::Disconnected) => self.live_load = None,
+            }
+            return;
+        }
+        let now = Instant::now();
+        if self.live_next.is_some_and(|next| now < next) {
+            return;
+        }
+        self.live_next = Some(now + LIVE_TICK);
+        let Some(episode) = self.episode.as_ref() else {
+            return;
+        };
+        let stamp = Self::live_stamp(episode);
+        let dir = episode.dir.clone();
+        let Some((change, stamp)) = self.live.as_mut().and_then(|watch| watch.poll(stamp)) else {
+            return;
+        };
+        let unsaved = self.editing.draft.is_some();
+        if change.layout {
+            // A full reload stops audio, so it waits for a quiet moment.
+            if matches!(self.transport, Transport::Playing(_))
+                || unsaved
+                || self.editing.busy()
+                || self.jobs.busy()
+            {
+                return;
+            }
+            self.reload(ctx);
+            return;
+        }
+        if change.script {
+            if unsaved {
+                return;
+            }
+            self.editing.invalidate();
+        }
+        if !change.results {
+            if let Some(watch) = self.live.as_mut() {
+                watch.accept(stamp);
+            }
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let result = if dir.join("_jobs").is_dir() {
+                crate::new_episode::load_live(&dir)
+            } else {
+                Episode::load(&dir)
+            };
+            let _ = sender.send(result);
+            repaint.request_repaint();
+        });
+        self.live_load = Some(LiveLoad { receiver, stamp });
+    }
+
+    /// Take new check results without disturbing playback, selection or scroll.
+    /// False when the turns themselves differ and a full reload is needed.
+    fn apply_live_results(&mut self, fresh: Episode) -> bool {
+        let Some(current) = self.episode.as_mut() else {
+            return true;
+        };
+        if current.dir != fresh.dir {
+            return true;
+        }
+        if current.turns.len() != fresh.turns.len()
+            || current.turns.iter().zip(&fresh.turns).any(|(a, b)| a.id != b.id)
+        {
+            return false;
+        }
+        for (turn, new) in current.turns.iter_mut().zip(fresh.turns) {
+            turn.verify = new.verify;
+            turn.verification = new.verification;
+            turn.human_verdict = new.human_verdict;
+            turn.audio_hashes = new.audio_hashes;
+        }
+        current.stress_mtime = fresh.stress_mtime;
+        current.stress_ensemble = fresh.stress_ensemble;
+        current.read_along = fresh.read_along;
+        current.clip_transcripts = fresh.clip_transcripts;
+        current.script_in_sync = fresh.script_in_sync;
+        current.warnings = fresh.warnings;
+        if current.count(V::Failed) == 0 {
+            self.filters.failed_only = false;
+        }
+        self.table_cache = table::TextCache::default();
+        true
+    }
+
     fn accept_episode(&mut self, episode: Episode, ctx: &egui::Context) {
         self.export_command = None;
         self.daw_notice = None;
@@ -900,6 +1032,8 @@ impl Browser {
         self.editing.cancel();
         self.editing.invalidate();
         self.editing.manifest_len = Some(episode.turns.len());
+        self.live = Some(crate::live_refresh::Watch::new(Self::live_stamp(&episode)));
+        self.live_load = None;
         self.episode = Some(episode);
         self.notes.open(&self.episode.as_ref().unwrap().dir);
         self.error = None;
@@ -3498,6 +3632,7 @@ impl eframe::App for Browser {
     }
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_load(ctx);
+        self.poll_live(ctx);
         self.poll_project(ctx);
         self.poll_jobs(ctx);
         self.poll_phase_j(ctx);
@@ -4230,6 +4365,24 @@ mod tests {
             ("First words", "Hello, world.")
         );
     }
+    #[test]
+    fn live_results_update_without_touching_playback_or_selection() {
+        let ctx = egui::Context::default();
+        let mut app = Browser::default();
+        app.accept_episode(fixture(), &ctx);
+        app.select(1);
+        app.transport = Transport::Playing(1);
+        let mut fresh = fixture();
+        fresh.turns[1].verification = V::Passed;
+        assert!(app.apply_live_results(fresh));
+        assert_eq!(app.episode.as_ref().unwrap().turns[1].verification, V::Passed);
+        assert_eq!(app.selected, Some(1));
+        assert!(matches!(app.transport, Transport::Playing(1)));
+        let mut shorter = fixture();
+        shorter.turns.pop();
+        assert!(!app.apply_live_results(shorter));
+    }
+
     #[test]
     fn inspector_renders_headlessly_in_all_transport_states() {
         let ctx = egui::Context::default();
