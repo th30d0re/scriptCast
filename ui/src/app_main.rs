@@ -2074,7 +2074,10 @@ impl Browser {
             self.jobs.mode = Some(InspectorMode::SelectedTurn);
         }
         if escape {
-            if self.human_heard.is_some() {
+            if self.notes.composer_open() && self.picture_fullscreen {
+                // The composer is on top of the full-screen picture; close it first.
+                self.notes.cancel_composer();
+            } else if self.human_heard.is_some() {
                 self.human_heard = None;
             } else if self.picture_fullscreen {
                 self.set_picture_fullscreen(ctx, false);
@@ -3743,6 +3746,40 @@ impl Browser {
         }
         self.shortcuts(&ctx);
         self.show_fullscreen_picture(ui);
+        self.fullscreen_note_controls(&ctx);
+        let line = self.notes.turn_awaiting_line().and_then(|id| {
+            let turns = &self.episode.as_ref()?.turns;
+            let index = turns.iter().position(|turn| turn.id == id)?;
+            self.editing.body(index).map(notes::excerpt)
+        });
+        if let Some(line) = line {
+            self.notes.fill_line(line);
+        }
+        self.notes.show_composer(&ctx);
+    }
+
+    /// Note and Dictate buttons over the full-screen picture. Holding N does the
+    /// same as Dictate.
+    fn fullscreen_note_controls(&mut self, ctx: &egui::Context) {
+        if self.notes.composer_open() {
+            return;
+        }
+        let (mut note, mut dictate) = (false, false);
+        egui::Area::new(egui::Id::new("fullscreen_note_controls"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-24.0, -24.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    note = t::secondary_button(ui, "Note  N", None, true).clicked();
+                    dictate = t::secondary_button(ui, "● Dictate  hold N", None, true).clicked();
+                });
+            });
+        if note || dictate {
+            self.open_note_composer(ctx);
+        }
+        if dictate && self.notes.composer_open() {
+            self.notes.start_dictation(ctx);
+        }
     }
 }
 impl eframe::App for Browser {

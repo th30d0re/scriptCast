@@ -434,6 +434,18 @@ impl NotesUi {
         self.composer.is_some()
     }
 
+    /// Start (or load Phonon for) dictation into the open composer.
+    pub fn start_dictation(&mut self, ctx: &egui::Context) {
+        self.dictate.toggle(ctx);
+    }
+
+    /// Close the composer without saving, dropping any recording.
+    pub fn cancel_composer(&mut self) {
+        self.composer = None;
+        self.dictate.cancel();
+        self.hold = None;
+    }
+
     pub fn show_composer(&mut self, ctx: &egui::Context) {
         if self.composer.is_none() {
             return;

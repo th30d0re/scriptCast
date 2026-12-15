@@ -140,3 +140,24 @@ fn full_screen_shortcut_toggles_picture_only_view() {
     h.run_steps(2);
     assert!(h.query_by_label("Transcript").is_some());
 }
+
+#[test]
+fn full_screen_offers_note_and_dictate_and_shows_the_composer() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(1100.0);
+    h.key_press(egui::Key::F);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Dictate").is_some());
+    assert!(h.query_by_label_contains("Note").is_some());
+    h.key_press(egui::Key::N);
+    h.run_steps(3);
+    assert!(
+        h.query_by_label_contains("Note at playhead").is_some(),
+        "the composer opens over the full-screen picture"
+    );
+    // Esc closes the composer first and stays in full screen.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Note at playhead").is_none());
+    assert!(h.query_by_label("Transcript").is_none());
+}
