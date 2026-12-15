@@ -294,6 +294,21 @@ impl Browser {
                                 ));
                             }
                         }
+
+                        ui.add_space(t::SPACE_8);
+                        egui::CollapsingHeader::new("Experimental")
+                            .id_salt("settings_experimental")
+                            .show(ui, |ui| {
+                                ui.checkbox(
+                                    &mut self.preferences.show_ai,
+                                    t::text("Show the AI sidebar", t::BODY, t::text_primary()),
+                                );
+                                ui.label(t::text(
+                                    "Unfinished. Adds the AI column on the left and its ⌘⇧A shortcut.",
+                                    t::CAPTION,
+                                    t::text_muted(),
+                                ));
+                            });
                     });
 
                 ui.add_space(t::SPACE_8);

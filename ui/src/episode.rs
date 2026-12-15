@@ -440,18 +440,18 @@ impl Episode {
             };
             let applied = (turn.audio_hashes.len() == turn.wav_paths.len()
                 && !turn.audio_hashes.is_empty())
-                .then(|| {
-                    verdicts
-                        .get(&(turn.id.clone(), turn.audio_hashes.clone()))
-                        .filter(|applied| {
-                            crate::human_verdicts::same_words(
-                                &applied.expected_text,
-                                crate::human_verdicts::expected(&turn),
-                            )
-                        })
-                        .cloned()
-                })
-                .flatten();
+            .then(|| {
+                verdicts
+                    .get(&(turn.id.clone(), turn.audio_hashes.clone()))
+                    .filter(|applied| {
+                        crate::human_verdicts::same_words(
+                            &applied.expected_text,
+                            crate::human_verdicts::expected(&turn),
+                        )
+                    })
+                    .cloned()
+            })
+            .flatten();
             crate::human_verdicts::apply(&mut turn, applied);
             turns.push(turn);
         }

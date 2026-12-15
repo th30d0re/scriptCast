@@ -23,7 +23,8 @@ pub struct Stamp {
 impl Stamp {
     pub fn take(dir: &Path, verdicts: &Path, script: Option<&Path>) -> Self {
         Self {
-            layout: ["episode_manifest.json", "render_state.json"].map(|name| mark(&dir.join(name))),
+            layout: ["episode_manifest.json", "render_state.json"]
+                .map(|name| mark(&dir.join(name))),
             results: [
                 mark(&dir.join("stress.json")),
                 mark(&dir.join("stress_ensemble.json")),

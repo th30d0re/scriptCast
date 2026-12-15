@@ -111,6 +111,9 @@ struct Preferences {
     /// When true the review table uses the full width (side panel hidden).
     #[serde(default)]
     inspector_hidden: bool,
+    /// Experimental: the AI sidebar on the left. Off until Settings turns it on.
+    #[serde(default)]
+    show_ai: bool,
     /// Accent, speaker colours, and text scale.
     #[serde(default)]
     appearance: t::Appearance,
@@ -150,6 +153,7 @@ impl Default for Preferences {
             inspector_width: None,
             picture_height: None,
             inspector_hidden: false,
+            show_ai: false,
             appearance: t::Appearance::default(),
             edit_mode: editing::EditMode::default(),
             discrepancy_mode: crate::discrepancy::ReviewMode::default(),
@@ -456,6 +460,9 @@ impl Browser {
         if cli.inspector_hidden {
             preferences.inspector_hidden = true;
         }
+        if cli.ai_sidebar {
+            preferences.show_ai = true;
+        }
         if let Some(mode) = cli.edit_mode {
             preferences.edit_mode = mode;
         }
@@ -606,7 +613,7 @@ impl Browser {
             Box::new(crate::ai_sidebar::SttStub),
         );
         app.ai.expanded = cli.ai_sidebar;
-        app.ai.hidden = !cli.ai_sidebar;
+        app.preferences.show_ai = cli.ai_sidebar;
         if let Some(mode) = cli.review_mode {
             app.preferences.discrepancy_mode = mode;
         }
@@ -2113,7 +2120,9 @@ impl Browser {
                 self.open_pair();
                 ui.close();
             }
-            ui.checkbox(&mut self.ai.expanded, "AI sidebar");
+            if self.preferences.show_ai {
+                ui.checkbox(&mut self.ai.expanded, "AI sidebar");
+            }
             ui.checkbox(
                 &mut self.preferences.inspector_hidden,
                 "Hide selected-turn column",
@@ -2135,7 +2144,7 @@ impl Browser {
             .add_enabled(self.pending.is_none(), egui::Button::new("Reload"))
             .clicked();
         open |= actions.button("Open").clicked();
-        if actions.button("AI").clicked() {
+        if self.preferences.show_ai && actions.button("AI").clicked() {
             self.ai.expanded = !self.ai.expanded;
         }
         let identity = Rect::from_min_max(
@@ -2989,12 +2998,14 @@ impl Browser {
             self.show_main_fullscreen(ui);
             return;
         }
+        self.ai.hidden = !self.preferences.show_ai;
         if ui.ctx().input_mut(|i| {
             i.consume_key(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
                 egui::Key::A,
             )
-        }) {
+        }) && self.preferences.show_ai
+        {
             self.ai.expanded = !self.ai.expanded;
         }
         let full = ui.max_rect();
@@ -4365,6 +4376,26 @@ mod tests {
             ("First words", "Hello, world.")
         );
     }
+    #[test]
+    fn ai_sidebar_is_off_unless_settings_turns_it_on() {
+        assert!(!Preferences::default().show_ai);
+        let saved: Preferences = serde_json::from_str("{}").expect("old preferences load");
+        assert!(!saved.show_ai);
+        let ctx = egui::Context::default();
+        t::apply(&ctx);
+        let input = || egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, t::WINDOW_SIZE.into())),
+            ..Default::default()
+        };
+        let mut app = Browser::default();
+        app.ai.expanded = true;
+        ctx.run_ui(input(), |ui| app.show(ui)).textures_delta.clear();
+        assert_eq!(app.ai.width(), 0.0, "hidden rail takes no width");
+        app.preferences.show_ai = true;
+        ctx.run_ui(input(), |ui| app.show(ui)).textures_delta.clear();
+        assert!(app.ai.width() > 0.0);
+    }
+
     #[test]
     fn live_results_update_without_touching_playback_or_selection() {
         let ctx = egui::Context::default();
