@@ -1889,6 +1889,16 @@ impl Browser {
             }
             return;
         }
+        // Hold-N dictation keeps running while the composer is open, so it comes
+        // before the early return below.
+        if self.notes.holding() {
+            let down = ctx.input(|i| i.key_down(egui::Key::N));
+            if down {
+                // A held key repeats; none of that may type "n" into the note.
+                ctx.input_mut(|i| drop_held_n(&mut i.events));
+            }
+            self.notes.hold_tick(down, ctx);
+        }
         if self.notes.composer_open() {
             return;
         }
@@ -2005,14 +2015,8 @@ impl Browser {
         {
             self.open_note_composer(ctx);
             self.notes.hold_begin();
-        }
-        if self.notes.holding() {
-            let down = ctx.input(|i| i.key_down(egui::Key::N));
-            if down {
-                // A held key repeats; none of that may type "n" into the note.
-                ctx.input_mut(|i| drop_held_n(&mut i.events));
-            }
-            self.notes.hold_tick(down, ctx);
+            // This press's own "n" character is still in the frame's events.
+            ctx.input_mut(|i| drop_held_n(&mut i.events));
         }
         self.structure_shortcuts(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::J)) {

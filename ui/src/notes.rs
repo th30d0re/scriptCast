@@ -396,6 +396,11 @@ impl NotesUi {
         let Some((since, started)) = self.hold else {
             return;
         };
+        if self.composer.is_none() {
+            // The composer closed under a held key; nothing left to dictate into.
+            self.hold = None;
+            return;
+        }
         if !down {
             if started {
                 self.dictate.finish();
@@ -489,7 +494,10 @@ impl NotesUi {
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            // Centred when it opens, then free to drag.
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .movable(true)
             .fixed_size(egui::vec2(540.0, 0.0))
             .frame(
                 egui::Frame::new()
@@ -500,17 +508,16 @@ impl NotesUi {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    for (colour, closes) in [
-                        (t::status_failed(), true),
-                        (t::status_warning(), false),
-                        (egui::Color32::from_rgb(91, 187, 218), false),
-                    ] {
-                        let (dot, response) =
-                            ui.allocate_exact_size(egui::vec2(12.0, 12.0), Sense::click());
-                        ui.painter().circle_filled(dot.center(), 6.0, colour);
-                        if closes && response.clicked() {
-                            cancel = true;
-                        }
+                    // The red dot is the only window control: it cancels, like Esc.
+                    let (dot, response) =
+                        ui.allocate_exact_size(egui::vec2(12.0, 12.0), Sense::click());
+                    ui.painter()
+                        .circle_filled(dot.center(), 6.0, t::status_failed());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Cancel note")
+                    });
+                    if response.on_hover_text("Cancel (Esc)").clicked() {
+                        cancel = true;
                     }
                     ui.label(t::text(title, t::BUTTON, t::note()));
                 });
@@ -586,7 +593,7 @@ impl NotesUi {
                             .corner_radius(t::RADIUS_CONTROL as u8),
                         )
                         .clicked();
-                    cancel = t::secondary_button(ui, "Cancel", None, true).clicked();
+                    cancel |= t::secondary_button(ui, "Cancel", None, true).clicked();
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         t::command_hint(ui, " Return to save · Esc cancel");
                     });
@@ -1019,17 +1026,16 @@ mod tests {
     use crate::episode::{Manifest, Speaker, Turn, VerificationState};
 
     #[test]
-    fn hold_ends_on_release_and_never_records_without_a_composer() {
+    fn hold_ends_when_the_composer_is_gone() {
         let ctx = egui::Context::default();
         let mut notes = NotesUi::default();
         assert!(!notes.holding());
         notes.hold_begin();
         assert!(notes.holding());
-        // Still down and past the threshold, but no composer is open: no recording.
+        // Still down and past the threshold, but no composer is open: stop holding
+        // instead of recording or swallowing keys.
         notes.hold = Some((std::time::Instant::now() - HOLD_TO_DICTATE * 2, false));
         notes.hold_tick(true, &ctx);
-        assert_eq!(notes.hold.map(|(_, started)| started), Some(false));
-        notes.hold_tick(false, &ctx);
         assert!(!notes.holding());
     }
 

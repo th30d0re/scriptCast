@@ -161,3 +161,54 @@ fn full_screen_offers_note_and_dictate_and_shows_the_composer() {
     assert!(h.query_by_label_contains("Note at playhead").is_none());
     assert!(h.query_by_label("Transcript").is_none());
 }
+
+fn key(pressed: bool, repeat: bool) -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::N,
+        physical_key: Some(egui::Key::N),
+        pressed,
+        repeat,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn holding_n_opens_the_composer_and_types_nothing() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(1100.0);
+    h.event(key(true, false));
+    h.event(egui::Event::Text("n".into()));
+    h.run_steps(2);
+    assert!(h.query_all_by_label_contains("Note at playhead").count() > 0);
+    for _ in 0..6 {
+        h.event(key(true, true));
+        h.event(egui::Event::Text("n".into()));
+        h.run_steps(1);
+    }
+    h.event(key(false, false));
+    h.run_steps(2);
+    for node in h.get_all_by_role(Role::MultilineTextInput) {
+        assert!(
+            node.value().unwrap_or_default().is_empty(),
+            "held N must not type into the note: {:?}",
+            node.value()
+        );
+    }
+}
+
+#[test]
+fn composer_has_only_the_red_cancel_dot() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(1100.0);
+    let before = h.query_all_by_label_contains("Note at playhead").count();
+    h.key_press(egui::Key::N);
+    h.run_steps(3);
+    assert!(h.query_all_by_label_contains("Note at playhead").count() > before);
+    // The yellow and cyan dots are gone; only the red one is left.
+    h.get_by_label("Cancel note").click();
+    h.run_steps(2);
+    assert_eq!(
+        h.query_all_by_label_contains("Note at playhead").count(),
+        before
+    );
+}
