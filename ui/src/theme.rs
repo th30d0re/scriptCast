@@ -341,7 +341,7 @@ pub const CHAT_SELECT_STROKE: f32 = 1.5;
 /// Left review column (picture + selected-turn card) as a fraction of the row.
 pub const REVIEW_LEFT_FRACTION: f32 = 0.56;
 pub const REVIEW_LEFT_MIN: f32 = 300.0;
-pub const REVIEW_RIGHT_MIN: f32 = 360.0;
+pub const REVIEW_RIGHT_MIN: f32 = 220.0;
 pub const TAB_BAR_HEIGHT: f32 = 32.0;
 pub const FILTER_COMPACT_HEIGHT: f32 = 34.0;
 /// Playback bar space needed to show the device menu and auto-advance inline.

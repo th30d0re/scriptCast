@@ -129,6 +129,8 @@ pub(crate) struct Jobs {
     pub failure: Option<JobFailure>,
     pub regen_rows: Vec<usize>,
     pub regenerated: Vec<usize>,
+    pub active_preset: Option<Preset>,
+    pub timing_follow_up: Option<Preset>,
 }
 
 impl Default for Jobs {
@@ -166,6 +168,8 @@ impl Default for Jobs {
             failure: None,
             regen_rows: vec![],
             regenerated: vec![],
+            active_preset: None,
+            timing_follow_up: None,
         }
     }
 }
@@ -311,8 +315,22 @@ impl Browser {
             && self.jobs.resolving.is_none()
             && !self.jobs.commands.is_empty()
             && !self.jobs.busy()
+            && !self.editing.busy()
         {
-            if let Some(name) = self.jobs.auto_run.take() {
+            if let Some(preset) = self.jobs.timing_follow_up.take() {
+                let count = preset.turns().len();
+                match self.spec(&preset) {
+                    Ok(spec) => {
+                        self.begin_job(Confirmation { preset, spec, affected: None, before: None }, ctx);
+                        if matches!(self.jobs.state, JobState::Failed(_)) {
+                            self.timing_failure(self.jobs.notice.clone().unwrap_or_default());
+                        } else {
+                            self.jobs.notice = Some(format!("Redoing word timings for {count} turns…"));
+                        }
+                    }
+                    Err(error) => self.timing_failure(error),
+                }
+            } else if let Some(name) = self.jobs.auto_run.take() {
                 match Preset::safe_run(&name).and_then(|preset| {
                     self.spec(&preset).map(|spec| Confirmation {
                         preset,
@@ -406,6 +424,12 @@ impl Browser {
             );
             eprintln!("scriptcast-ui job: {notice}");
             self.jobs.notice = Some(notice);
+            if let Some(preset) = self.jobs.active_preset.take() {
+                self.queue_timing_follow_up(&preset);
+                if matches!(preset, Preset::ReadAlongTurns(_)) && matches!(self.jobs.state, JobState::Failed(_)) {
+                    self.timing_failure(self.jobs.notice.clone().unwrap_or_default());
+                }
+            }
             self.reload_after_job(ctx);
         }
         if self.jobs.login.is_some() || self.jobs.resolving.is_some() || self.jobs.busy() {
@@ -420,6 +444,17 @@ impl Browser {
         if let Some(e) = &self.episode {
             self.open(e.dir.clone(), ctx);
         }
+    }
+
+    pub(crate) fn queue_timing_follow_up(&mut self, preset: &Preset) {
+        let exists = self.episode.as_ref().is_some_and(|e| e.dir.join("word_timings.json").is_file());
+        self.jobs.timing_follow_up = crate::runner::follow_up_after(preset, self.jobs.state, exists);
+    }
+
+    pub(crate) fn timing_failure(&mut self, message: String) {
+        let message = format!("{message} Read-along stays off until word timings are re-run using the Inspector's Run read-along action.");
+        self.job_error(message.clone());
+        self.jobs.failure = Some(JobFailure { message, log: self.jobs.log.join("\n"), show_log: false });
     }
 
     pub(crate) fn refresh_commands(&mut self, ctx: &egui::Context) {
@@ -484,6 +519,7 @@ impl Browser {
             return;
         }
         self.jobs.mode = Some(InspectorMode::Jobs);
+        self.jobs.active_preset = Some(c.preset.clone());
         self.jobs.failure = None;
         self.jobs.title = if c.before.is_some() {
             "Regenerate edited turns".into()
@@ -494,7 +530,7 @@ impl Browser {
         self.jobs.notice = None;
         self.jobs.log.clear();
         self.jobs.elapsed = Duration::ZERO;
-        if c.spec.needs_confirmation() {
+        if c.spec.needs_confirmation() && !matches!(c.preset, Preset::ReadAlongTurns(_)) {
             let Some(e) = &self.episode else { return };
             let files = match crate::checkpoint::plan_files(&c.preset, e) {
                 Ok(files) => files,
@@ -786,7 +822,7 @@ impl Browser {
                             .map(|s| format!("{}\n{}", s.resolved.description(), s.display()))
                             .unwrap_or_else(|e| e.clone())
                     };
-                    if t::secondary_button(ui, p.label(), None, spec.is_ok())
+                    if t::secondary_button(ui, &p.label(), None, spec.is_ok())
                         .on_disabled_hover_text(&hint)
                         .clicked()
                     {
@@ -1075,12 +1111,13 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                         .as_ref()
                         .map(|s| s.resolved.description())
                         .unwrap_or_else(|e| e.clone());
+                    let label = p.label();
                     if t::secondary_button(
                         ui,
                         if p == Preset::Verify {
                             "Verify again"
                         } else {
-                            p.label()
+                            &label
                         },
                         None,
                         s.is_ok(),
@@ -1562,7 +1599,7 @@ for p in &cp.files {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     confirm = t::primary_button(
                         ui,
-                        &format!("Confirm · {}", c.as_ref().map(|c| c.preset.label()).unwrap_or("Restore")),
+                        &format!("Confirm · {}", c.as_ref().map(|c| c.preset.label()).unwrap_or("Restore".into())),
                         None,
                         true,
                     )

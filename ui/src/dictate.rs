@@ -301,6 +301,13 @@ impl Dictation {
         }
     }
 
+    /// Stop and transcribe, for push-to-talk. Does nothing when not recording.
+    pub fn finish(&mut self) {
+        if matches!(self.state, State::Recording | State::Starting) {
+            self.stop(false);
+        }
+    }
+
     pub fn cancel(&mut self) {
         self.stop(true);
         self.error = None;

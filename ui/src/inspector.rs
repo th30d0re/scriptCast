@@ -63,12 +63,20 @@ pub enum Action {
 
 /// Height of the picture block. With no persisted drag it follows the pane width;
 /// a custom height remains bounded so at least 120 px of details stays reachable.
+/// Room left under the picture for the turn card, which scrolls.
+const CARD_RESERVE: f32 = 60.0;
+
 pub fn picture_slot_height(width: f32, body_height: f32, custom: Option<f32>) -> f32 {
-    let max_height = (body_height - 120.0).max(120.0);
-    let default_height = (width * 9.0 / 16.0 + 76.0)
+    let max_height = (body_height - CARD_RESERVE).max(120.0);
+    // The picture is 16:9 with a toolbar row above it; taller than that is dead space.
+    let natural = width * 9.0 / 16.0 + 76.0;
+    let default_height = natural
         .min(max_height)
         .min((body_height - 200.0).max(120.0));
-    custom.unwrap_or(default_height).clamp(120.0, max_height)
+    custom
+        .map(|height| height.min(natural))
+        .unwrap_or(default_height)
+        .clamp(120.0, max_height)
 }
 
 fn verification_label(
@@ -272,7 +280,7 @@ pub fn show(
     // room for the card even when the available picture is very wide.
     if let Some(frame) = picture {
         body_ui.add_space(t::SPACE_8);
-        let max_height = (body.height() - 120.0).max(120.0);
+        let max_height = (body.height() - CARD_RESERVE).max(120.0);
         let slot_height =
             picture_slot_height(body_ui.available_width(), body.height(), *picture_height);
         body_ui.allocate_ui_with_layout(

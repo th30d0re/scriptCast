@@ -282,6 +282,18 @@ impl std::fmt::Debug for Run {
 }
 
 impl Run {
+    #[cfg(test)]
+    pub(crate) fn finished_for_test(code: i32, log: PathBuf) -> Self {
+        let (_, receiver) = mpsc::channel();
+        Self {
+            agent: Agent::Claude,
+            started: Instant::now(),
+            log: log.clone(),
+            stop: Arc::new(AtomicBool::new(false)),
+            receiver,
+            state: RunState::Finished { code, log },
+        }
+    }
     pub fn start(
         agent: Agent,
         program: PathBuf,

@@ -922,7 +922,7 @@ impl Browser {
                         self.phase.pipeline = pipeline.clone();
                     }
                     self.jobs.title = Preset::parse(&record.preset, vec![])
-                        .map(|p| p.label().to_owned())
+                        .map(|p| p.label().into_owned())
                         .unwrap_or(record.preset.clone());
                     self.jobs.durable = Some(Active::new(path, record));
                     self.jobs.state = JobState::Running;
@@ -1074,6 +1074,7 @@ impl Browser {
             let _ = std::fs::remove_file(&self.phase.dry_path);
         }
         let mut finish = false;
+        let mut completed_successfully = false;
         let mut reload = false;
         if let Some(active) = &mut self.jobs.durable {
             ctx.request_repaint_after(progress::TICK);
@@ -1144,6 +1145,7 @@ impl Browser {
                     match crate::detached::watched_outcome(exit, terminal_ok, canceled) {
                         crate::detached::Watched::Canceled => JobState::Canceled,
                         crate::detached::Watched::Complete => {
+                            completed_successfully = true;
                             if active.record.preset == "regenerate-edited" {
                                 self.jobs.regenerated = self.jobs.regen_rows.clone();
                             }
@@ -1198,6 +1200,19 @@ impl Browser {
         if finish && let Some(active) = self.jobs.durable.take() {
             self.jobs.episode_lock = None;
             self.phase.live_load = None;
+            let preset = self.jobs.active_preset.take().or_else(|| {
+                crate::runner::Preset::parse(&active.record.preset, self.jobs.regen_rows.clone()).ok()
+            });
+            if let Some(preset) = preset {
+                if completed_successfully {
+                    self.queue_timing_follow_up(&preset);
+                }
+                if matches!(preset, crate::runner::Preset::ReadAlongTurns(_))
+                    && matches!(self.jobs.state, JobState::Failed(_))
+                {
+                    self.timing_failure(self.jobs.notice.clone().unwrap_or_default());
+                }
+            }
             self.open(active.record.episode, ctx);
         }
         if let Some(rx) = &self.phase.live_load

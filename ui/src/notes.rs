@@ -320,16 +320,29 @@ pub struct NotesUi {
     send_confirm: bool,
     send_error: Option<String>,
     run: Option<Run>,
+    /// N is held: when it was pressed, and whether it started a recording.
+    hold: Option<(std::time::Instant, bool)>,
 }
+
+/// A press this long counts as "hold to dictate" instead of a tap.
+pub const HOLD_TO_DICTATE: std::time::Duration = std::time::Duration::from_millis(350);
 
 pub struct AgentControls<'a> {
     pub selected: &'a mut Agent,
     pub installed: &'a [(Agent, PathBuf)],
     pub busy: bool,
+    pub edited_count: usize,
+}
+
+#[derive(Default)]
+pub struct NotesOutcome {
+    pub jump: Option<Resolved>,
+    pub regenerate: bool,
 }
 
 impl NotesUi {
     pub fn open(&mut self, episode_dir: &Path) {
+        let same_episode = self.store.as_ref().is_some_and(|store| store.path == episode_dir.join("notes.json"));
         self.store = Some(Store::open(episode_dir));
         self.composer = None;
         self.open_only = true;
@@ -341,7 +354,7 @@ impl NotesUi {
             .run
             .as_mut()
             .is_some_and(|run| matches!(run.poll(), RunState::Running { .. }));
-        if !running {
+        if !running && !same_episode {
             self.send_error = None;
             self.run = None;
         }
@@ -365,6 +378,44 @@ impl NotesUi {
 
     pub fn warm_dictation(&mut self, project: Option<&Path>, ctx: &egui::Context) {
         self.dictate.warm(project, ctx);
+    }
+
+    pub fn holding(&self) -> bool {
+        self.hold.is_some()
+    }
+
+    /// N went down and opened the composer. Holding it will dictate.
+    pub fn hold_begin(&mut self) {
+        self.hold = Some((std::time::Instant::now(), false));
+    }
+
+    /// Call every frame while `holding`. `down` is whether N is still pressed.
+    /// Past the hold threshold the composer starts recording; releasing N stops
+    /// and transcribes into the note.
+    pub fn hold_tick(&mut self, down: bool, ctx: &egui::Context) {
+        let Some((since, started)) = self.hold else {
+            return;
+        };
+        if !down {
+            if started {
+                self.dictate.finish();
+            }
+            self.hold = None;
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        if !started && since.elapsed() >= HOLD_TO_DICTATE && self.composer.is_some() {
+            use crate::dictate::State;
+            match self.dictate.state {
+                State::Idle | State::Error => {
+                    self.dictate.toggle(ctx);
+                    self.hold = Some((since, true));
+                }
+                // Phonon is still loading, or off: keep waiting while N is held.
+                State::Disabled => self.dictate.toggle(ctx),
+                _ => {}
+            }
+        }
     }
 
     /// The turn whose quoted line is still blank because its text was loading.
@@ -567,7 +618,7 @@ impl NotesUi {
         ui: &mut egui::Ui,
         episode: &Episode,
         controls: AgentControls<'_>,
-    ) -> Option<Resolved> {
+    ) -> NotesOutcome {
         let mut jump = None;
         ui.heading(
             egui::RichText::new(format!("Notes {}", self.open_count()))
@@ -577,14 +628,14 @@ impl NotesUi {
             ui.selectable_value(&mut self.open_only, true, "Open");
             ui.selectable_value(&mut self.open_only, false, "All");
         });
-        self.show_agent_row(ui, episode, controls);
+        let regenerate = self.show_agent_row(ui, episode, controls);
         ui.separator();
         if let Some(notice) = &self.notice {
             ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
         }
         let Some(store) = self.store.as_ref() else {
             ui.label(t::text("No episode loaded", t::BODY, t::text_muted()));
-            return None;
+            return NotesOutcome { jump, regenerate };
         };
         if let Some(error) = store.error() {
             ui.colored_label(t::status_failed(), error);
@@ -593,7 +644,7 @@ impl NotesUi {
                 t::SECONDARY,
                 t::text_muted(),
             ));
-            return None;
+            return NotesOutcome { jump, regenerate };
         }
         let notes = store
             .resolved(episode)
@@ -610,7 +661,7 @@ impl NotesUi {
                 t::BODY,
                 t::text_muted(),
             ));
-            return None;
+            return NotesOutcome { jump, regenerate };
         }
         let mut status = None;
         let mut edit = None;
@@ -717,7 +768,7 @@ impl NotesUi {
                 .and_then(|store| store.delete(&id).err());
             self.delete_confirm = None;
         }
-        jump
+        NotesOutcome { jump, regenerate }
     }
 
     fn show_agent_row(
@@ -725,7 +776,8 @@ impl NotesUi {
         ui: &mut egui::Ui,
         episode: &Episode,
         controls: AgentControls<'_>,
-    ) {
+    ) -> bool {
+        let mut regenerate = false;
         let open_count = self.open_count();
         let installed_path = |agent| {
             controls
@@ -830,6 +882,7 @@ impl NotesUi {
                     t::CAPTION,
                     t::text_subtle(),
                 ));
+                regenerate = regenerate_button(ui, code, controls.edited_count, controls.busy);
             }
             Some(RunState::Failed(error)) => {
                 ui.label(t::text(error, t::CAPTION, t::status_failed()));
@@ -920,7 +973,13 @@ impl NotesUi {
                 }
             }
         }
+        regenerate
     }
+}
+
+fn regenerate_button(ui: &mut egui::Ui, code: i32, count: usize, busy: bool) -> bool {
+    code == 0 && count > 0 && !busy
+        && t::primary_button(ui, &format!("Regenerate {count} edited turns"), None, true).clicked()
 }
 
 fn brief_time(ms: u64) -> String {
@@ -946,6 +1005,49 @@ fn unique_suffix() -> String {
 mod tests {
     use super::*;
     use crate::episode::{Manifest, Speaker, Turn, VerificationState};
+
+    #[test]
+    fn hold_ends_on_release_and_never_records_without_a_composer() {
+        let ctx = egui::Context::default();
+        let mut notes = NotesUi::default();
+        assert!(!notes.holding());
+        notes.hold_begin();
+        assert!(notes.holding());
+        // Still down and past the threshold, but no composer is open: no recording.
+        notes.hold = Some((std::time::Instant::now() - HOLD_TO_DICTATE * 2, false));
+        notes.hold_tick(true, &ctx);
+        assert_eq!(notes.hold.map(|(_, started)| started), Some(false));
+        notes.hold_tick(false, &ctx);
+        assert!(!notes.holding());
+    }
+
+    #[test]
+    fn finished_agent_offers_regeneration_only_for_successful_edits() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        for (code, count, busy, expected) in [
+            (Some(0), 2, false, true), (Some(0), 0, false, false),
+            (Some(3), 2, false, false), (Some(0), 2, true, false),
+            (None, 2, false, false),
+        ] {
+            let mut notes = NotesUi::default();
+            notes.run = code.map(|code| Run::finished_for_test(code, PathBuf::new()));
+            let mut selected = Agent::Claude;
+            let episode = episode();
+            let mut fonts = false;
+            let mut harness = Harness::builder().build_ui(move |ui| {
+                if !fonts {
+                    t::apply(ui.ctx());
+                    fonts = true;
+                    return;
+                }
+                notes.show_panel(ui, &episode, AgentControls {
+                    selected: &mut selected, installed: &[], busy, edited_count: count,
+                });
+            });
+            harness.run_steps(3);
+            assert_eq!(harness.query_by_label("Regenerate 2 edited turns").is_some(), expected);
+        }
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let path =

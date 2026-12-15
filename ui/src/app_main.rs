@@ -279,6 +279,19 @@ fn esc_action(transport: Transport) -> (Transport, EscAction) {
     }
 }
 
+/// Key repeats and typed "n" characters from a held N key.
+fn drop_held_n(events: &mut Vec<egui::Event>) {
+    events.retain(|event| match event {
+        egui::Event::Text(text) => !text.eq_ignore_ascii_case("n"),
+        egui::Event::Key {
+            key: egui::Key::N,
+            repeat: true,
+            ..
+        } => false,
+        _ => true,
+    });
+}
+
 fn note_shortcut_allowed(text_focused: bool, dialog_open: bool) -> bool {
     !text_focused && !dialog_open
 }
@@ -1032,6 +1045,7 @@ impl Browser {
         }
         if !same {
             self.jobs.regenerated.clear();
+            self.jobs.timing_follow_up = None;
             if self.episode.is_some() {
                 self.editing.k = phase_k::PhaseK::default();
             }
@@ -1079,6 +1093,13 @@ impl Browser {
         self.live_load = None;
         self.episode = Some(episode);
         self.notes.open(&self.episode.as_ref().unwrap().dir);
+        if !self.harness && self.persist {
+            // Load Phonon now so hold-N dictation is ready when it is needed.
+            self.notes.warm_dictation(
+                self.episode.as_ref().unwrap().project_root.as_deref(),
+                ctx,
+            );
+        }
         self.error = None;
         self.load_stage();
         self.jobs.selected.clear();
@@ -1936,6 +1957,15 @@ impl Browser {
                 input.consume_key(egui::Modifiers::NONE, egui::Key::H),
             )
         });
+        if fullscreen
+            && self.selected.is_none()
+            && !self.picture_fullscreen
+            && self.episode.as_ref().is_some_and(|e| !e.turns.is_empty())
+        {
+            // Nothing selected yet: full screen the first turn's picture.
+            let start = self.transport.turn().unwrap_or(0);
+            self.select(start);
+        }
         if fullscreen && (self.picture_fullscreen || self.selected.is_some()) {
             self.set_picture_fullscreen(ctx, !self.picture_fullscreen);
         }
@@ -1968,8 +1998,20 @@ impl Browser {
                 self.jobs.mode == Some(InspectorMode::Notes) && !self.preferences.inspector_hidden;
             self.jobs.mode = Some(InspectorMode::Notes);
         }
-        if add_note && note_shortcut_allowed(ctx.text_edit_focused(), dialog) {
+        if add_note
+            && !self.notes.holding()
+            && note_shortcut_allowed(ctx.text_edit_focused(), dialog)
+        {
             self.open_note_composer(ctx);
+            self.notes.hold_begin();
+        }
+        if self.notes.holding() {
+            let down = ctx.input(|i| i.key_down(egui::Key::N));
+            if down {
+                // A held key repeats; none of that may type "n" into the note.
+                ctx.input_mut(|i| drop_held_n(&mut i.events));
+            }
+            self.notes.hold_tick(down, ctx);
         }
         self.structure_shortcuts(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::J)) {
@@ -3318,12 +3360,14 @@ impl Browser {
                         t::bg_surface(),
                     )),
                     InspectorMode::Notes => {
+                        let edited = self.editing.markers(self.episode.as_ref().unwrap().turns.len()).unwrap_or_default();
                         let controls = notes::AgentControls {
                             selected: &mut self.preferences.notes_agent,
                             installed: &self.notes_agents,
                             busy: self.jobs.busy() || self.editing.busy(),
+                            edited_count: edited.len(),
                         };
-                        let jump = self.notes.show_panel(
+                        let outcome = self.notes.show_panel(
                             &mut view::region(
                                 ui,
                                 "notes",
@@ -3333,8 +3377,11 @@ impl Browser {
                             self.episode.as_ref().unwrap(),
                             controls,
                         );
-                        if let Some(note) = jump {
+                        if let Some(note) = outcome.jump {
                             self.jump_to_note(note);
+                        }
+                        if outcome.regenerate {
+                            self.request_regenerate_edited(edited, &ctx);
                         }
                     }
                     InspectorMode::Verification => {
@@ -4452,6 +4499,26 @@ mod tests {
         assert_eq!(fresh.selected, Some(2));
         let old: Preferences = serde_json::from_str("{}").unwrap();
         assert!(old.spots.is_empty(), "old preferences carry no spots");
+    }
+
+    #[test]
+    fn held_n_repeats_and_typed_n_are_dropped_but_other_keys_stay() {
+        let key = |key, repeat| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut events = vec![
+            key(egui::Key::N, true),
+            egui::Event::Text("n".into()),
+            egui::Event::Text("N".into()),
+            key(egui::Key::A, true),
+            egui::Event::Text("a".into()),
+        ];
+        drop_held_n(&mut events);
+        assert_eq!(events.len(), 2);
     }
 
     #[test]

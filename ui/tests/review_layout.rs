@@ -121,7 +121,7 @@ fn picture_height_follows_width_and_respects_drag_bounds() {
     assert!(wide > narrow);
     assert_eq!(
         scriptcast_ui::review_picture_slot_height(720.0, 500.0, Some(10_000.0)),
-        380.0
+        440.0
     );
     assert_eq!(
         scriptcast_ui::review_picture_slot_height(720.0, 500.0, Some(20.0)),
