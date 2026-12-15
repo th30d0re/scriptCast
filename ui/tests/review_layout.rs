@@ -3,6 +3,45 @@ use eframe::egui::{self, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use scriptcast_ui::Browser;
 use std::ffi::OsString;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn review_fixture() -> PathBuf {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/episode_small");
+    let suffix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let target = std::env::temp_dir().join(format!("scriptcast-review-layout-{suffix}"));
+    copy_tree(&source, &target);
+    fs::write(
+        target.join("review_marks.json"),
+        concat!(
+            "{\n  \"version\": 1,\n  \"baseline\": [\n",
+            "    \"turn-1:f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d\",\n",
+            "    \"turn-3:f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d\"\n",
+            "  ],\n  \"verified\": []\n}\n"
+        ),
+    )
+    .unwrap();
+    target
+}
 
 fn harness(width: f32) -> Harness<'static, Option<Browser>> {
     harness_args(width, &[])
@@ -10,9 +49,7 @@ fn harness(width: f32) -> Harness<'static, Option<Browser>> {
 
 fn harness_args(width: f32, extra: &[&str]) -> Harness<'static, Option<Browser>> {
     let mut args = vec![
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/episode_small")
-            .into_os_string(),
+        review_fixture().into_os_string(),
         OsString::from("--select"),
         OsString::from("2"),
     ];
@@ -32,6 +69,39 @@ fn harness_args(width: f32, extra: &[&str]) -> Harness<'static, Option<Browser>>
         );
     harness.run_steps(5);
     harness
+}
+
+#[test]
+fn changed_turn_can_be_verified_by_button_or_v() {
+    assert_ne!(
+        scriptcast_ui::theme::bg_review_row(),
+        scriptcast_ui::theme::bg_raised()
+    );
+    let mut h = harness(1100.0);
+    h.get_by_label("Turn 2 needs review");
+    h.get_all_by_label("Verify")
+        .max_by(|a, b| a.rect().center().x.total_cmp(&b.rect().center().x))
+        .unwrap()
+        .click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Turn 2 needs review").is_none());
+
+    let mut h = harness(1100.0);
+    h.get_by_label("Turn 2 needs review");
+    h.key_press(egui::Key::V);
+    h.run_steps(3);
+    assert!(h.query_by_label("Turn 2 needs review").is_none());
+}
+
+#[test]
+fn review_changes_badge_opens_supercut_and_escape_leaves() {
+    let mut h = harness(1100.0);
+    h.get_by_label("Review changes 1").click();
+    h.run_steps(3);
+    h.get_by_label("Review 1 of 1");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_label("Transcript");
 }
 
 #[test]

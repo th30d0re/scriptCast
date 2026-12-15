@@ -200,6 +200,10 @@ pub fn bg_selected() -> Color32 {
 pub fn bg_danger_row() -> Color32 {
     palette().danger_row
 }
+/// Pending human review: warm enough to scan, dark enough for OLED body text.
+pub fn bg_review_row() -> Color32 {
+    bg_raised().lerp_to_gamma(status_warning(), 0.22)
+}
 pub fn bg_danger() -> Color32 {
     palette().danger
 }

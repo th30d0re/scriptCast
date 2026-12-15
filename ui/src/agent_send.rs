@@ -481,7 +481,7 @@ mod tests {
             episode_id: "episode-one".into(),
             episode_dir: PathBuf::from("/episodes/one"),
             script_path: Some(PathBuf::from("/repo/script.md")),
-            notes: vec![note("open"), note("done")],
+            notes: vec![note("open"), note("done"), note("verified")],
         };
         let brief = build_brief(&input);
         assert!(brief.contains("/repo/script.md"));
@@ -490,6 +490,7 @@ mod tests {
         assert!(brief.contains("\"Make this warmer\""));
         assert!(brief.contains("note-open"));
         assert!(!brief.contains("note-done"));
+        assert!(!brief.contains("note-verified"));
 
         let without_script = build_brief(&BriefInput {
             script_path: None,

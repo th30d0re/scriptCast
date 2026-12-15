@@ -57,6 +57,8 @@ pub struct SegmentEntry {
     pub end_ms: u64,
     #[serde(default)]
     pub speech_duration_ms: Option<u64>,
+    #[serde(default)]
+    pub checksum: String,
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct RenderState {

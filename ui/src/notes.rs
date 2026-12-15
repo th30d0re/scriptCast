@@ -41,6 +41,10 @@ impl Note {
     pub fn is_open(&self) -> bool {
         self.status == "open"
     }
+
+    pub fn is_finished(&self) -> bool {
+        matches!(self.status.as_str(), "done" | "verified")
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -141,11 +145,38 @@ impl Store {
     }
 
     pub fn set_status(&mut self, id: &str, status: &str) -> Result<(), String> {
-        if !matches!(status, "open" | "done") {
+        if !matches!(status, "open" | "done" | "verified") {
             return Err(format!("invalid note status {status}"));
         }
         let status = status.to_owned();
         self.change(id, |note| note.status = status)
+    }
+
+    /// A turn acknowledgement consumes only completed notes. Open feedback is
+    /// intentionally left for the editing workflow.
+    pub fn verify_done_for_turn(&mut self, turn_id: &str) -> Result<Vec<String>, String> {
+        let mut changed = Vec::new();
+        self.mutate(|doc| {
+            for note in &mut doc.notes {
+                if note.turn_id == turn_id && note.status == "done" {
+                    note.status = "verified".into();
+                    changed.push(note.id.clone());
+                }
+            }
+            Ok(())
+        })?;
+        Ok(changed)
+    }
+
+    pub fn restore_verified(&mut self, ids: &[String]) -> Result<(), String> {
+        self.mutate(|doc| {
+            for note in &mut doc.notes {
+                if ids.contains(&note.id) && note.status == "verified" {
+                    note.status = "done".into();
+                }
+            }
+            Ok(())
+        })
     }
 
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
@@ -715,6 +746,11 @@ impl NotesUi {
                                 if resolved.line_changed {
                                     ui.colored_label(t::status_failed(), "line changed");
                                 }
+                                if note.status == "verified" {
+                                    ui.colored_label(t::status_passed(), "✓ verified");
+                                } else if note.is_finished() {
+                                    ui.colored_label(t::text_subtle(), "✓ done");
+                                }
                             })
                             .response;
                         let body = ui.add(
@@ -1116,6 +1152,21 @@ mod tests {
         store.delete("one").unwrap();
         assert!(store.notes.is_empty());
         assert!(dir.join("notes.json").exists());
+    }
+
+    #[test]
+    fn verifying_a_turn_transitions_done_but_not_open_notes() {
+        let (dir, mut store) = store_with_one();
+        let mut done = note("done");
+        done.status = "done".into();
+        store.add(done).unwrap();
+        let changed = store.verify_done_for_turn("turn-a").unwrap();
+        assert_eq!(changed, ["done"]);
+        assert_eq!(store.notes[0].status, "open");
+        assert_eq!(store.notes[1].status, "verified");
+        store.restore_verified(&changed).unwrap();
+        assert_eq!(store.notes[1].status, "done");
+        assert!(dir.join("notes.json").is_file());
     }
 
     #[test]

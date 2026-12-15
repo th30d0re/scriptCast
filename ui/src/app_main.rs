@@ -41,6 +41,12 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+struct ReviewUndo {
+    turn: usize,
+    note_ids: Vec<String>,
+    until: Instant,
+}
 use timeline::{NoteMarker, TimelineView};
 
 const STORAGE_KEY: &str = "scriptcast_browser";
@@ -344,6 +350,9 @@ pub struct Browser {
     table_cache: table::TextCache,
     jobs: jobs::Jobs,
     notes: notes::NotesUi,
+    review_marks: Option<crate::review_marks::Store>,
+    review_run: Option<crate::review_marks::ReviewRun>,
+    review_undo: Option<ReviewUndo>,
     notes_agents: Vec<(crate::agent_send::Agent, PathBuf)>,
     installer: installer::Installer,
     export_command: Option<Result<ExportCommand, String>>,
@@ -1094,6 +1103,16 @@ impl Browser {
         self.live_load = None;
         self.episode = Some(episode);
         self.notes.open(&self.episode.as_ref().unwrap().dir);
+        let episode = self.episode.as_ref().unwrap();
+        self.review_marks = Some(
+            if self.harness && !episode.dir.join("review_marks.json").exists() {
+                crate::review_marks::Store::baseline(&episode.dir, &episode.manifest)
+            } else {
+                crate::review_marks::Store::open(&episode.dir, &episode.manifest)
+            },
+        );
+        self.review_run = None;
+        self.review_undo = None;
         if !self.harness && self.persist {
             // Load Phonon now so hold-N dictation is ready when it is needed.
             self.notes.warm_dictation(
@@ -1412,6 +1431,131 @@ impl Browser {
             SpaceAction::Nothing => {}
         }
     }
+
+    fn review_flags(&self) -> Vec<bool> {
+        let Some(episode) = &self.episode else {
+            return Vec::new();
+        };
+        let mut done = vec![false; episode.turns.len()];
+        if let Some(store) = &self.notes.store {
+            for note in store.resolved(episode) {
+                if note.note.status == "done"
+                    && let Some(turn) = note.turn_idx
+                    && let Some(value) = done.get_mut(turn)
+                {
+                    *value = true;
+                }
+            }
+        }
+        done.into_iter()
+            .enumerate()
+            .map(|(turn, has_done_note)| {
+                self.review_marks
+                    .as_ref()
+                    .is_some_and(|marks| marks.needs_review(turn, has_done_note))
+            })
+            .collect()
+    }
+
+    fn verify_turn(&mut self, turn: usize) -> bool {
+        let Some(turn_id) = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(turn))
+            .map(|turn| turn.id.clone())
+        else {
+            return false;
+        };
+        let note_ids = match self
+            .notes
+            .store
+            .as_mut()
+            .map(|store| store.verify_done_for_turn(&turn_id))
+            .transpose()
+        {
+            Ok(ids) => ids.unwrap_or_default(),
+            Err(error) => {
+                self.audio_notice = Some(error);
+                return false;
+            }
+        };
+        let result = self
+            .review_marks
+            .as_mut()
+            .ok_or_else(|| "No review state loaded".to_owned())
+            .and_then(|marks| marks.verify(turn));
+        if let Err(error) = result {
+            if let Some(store) = self.notes.store.as_mut() {
+                let _ = store.restore_verified(&note_ids);
+            }
+            self.audio_notice = Some(error);
+            return false;
+        }
+        self.review_undo = Some(ReviewUndo {
+            turn,
+            note_ids,
+            until: Instant::now() + Duration::from_secs(6),
+        });
+        true
+    }
+
+    fn undo_review(&mut self) {
+        let Some(undo) = self.review_undo.take() else {
+            return;
+        };
+        let marks = self
+            .review_marks
+            .as_mut()
+            .map(|marks| marks.undo(undo.turn))
+            .transpose();
+        let notes = self
+            .notes
+            .store
+            .as_mut()
+            .map(|store| store.restore_verified(&undo.note_ids))
+            .transpose();
+        if let Err(error) = marks.and(notes).map(|_| ()) {
+            self.audio_notice = Some(error);
+        }
+    }
+
+    fn start_review_run(&mut self, ctx: &egui::Context) {
+        let queue = crate::review_marks::queue(&self.review_flags());
+        let Some(run) = crate::review_marks::ReviewRun::new(queue) else {
+            return;
+        };
+        let turn = run.current().unwrap();
+        self.review_run = Some(run);
+        self.select(turn);
+        self.set_picture_fullscreen(ctx, true);
+        self.start_audio(turn);
+    }
+
+    fn leave_review_run(&mut self, ctx: &egui::Context) {
+        self.review_run = None;
+        self.stop_audio();
+        self.set_picture_fullscreen(ctx, false);
+    }
+
+    fn review_move(&mut self, delta: i8, play: bool) {
+        let turn = self.review_run.as_mut().and_then(|run| {
+            run.gap_until = None;
+            if delta < 0 {
+                run.previous()
+            } else if delta > 0 {
+                run.next()
+            } else {
+                run.current()
+            }
+        });
+        if let Some(turn) = turn {
+            self.stop_audio();
+            self.select(turn);
+            if play {
+                self.start_audio(turn);
+            }
+        }
+    }
     /// Start playback of turn `idx` (a playable turn) on the audio output.
     fn start_audio(&mut self, idx: usize) {
         let target = self
@@ -1458,6 +1602,16 @@ impl Browser {
     /// next visible turn with audio; otherwise (or at the list end) stop.
     fn on_playback_finished(&mut self, turn: usize) {
         self.stop_audio();
+        if self.review_run.is_some() {
+            let next = self.review_run.as_mut().and_then(|run| run.next());
+            if let Some(next) = next {
+                self.select(next);
+                if let Some(run) = self.review_run.as_mut() {
+                    run.begin_gap(Instant::now());
+                }
+            }
+            return;
+        }
         if !self.preferences.auto_advance {
             return;
         }
@@ -1625,6 +1779,20 @@ impl Browser {
     /// Device-error poll, natural-finish detection and the playing-only
     /// repaint cadence. Runs in `logic`, before any capture handling.
     fn poll_audio(&mut self, ctx: &egui::Context) {
+        let gap_ready = self
+            .review_run
+            .as_ref()
+            .and_then(|run| run.gap_until)
+            .is_some_and(|until| Instant::now() >= until);
+        if gap_ready {
+            let turn = self.review_run.as_mut().and_then(|run| {
+                run.gap_until = None;
+                run.current()
+            });
+            if let Some(turn) = turn {
+                self.start_audio(turn);
+            }
+        }
         let device_error = match self.audio.as_mut() {
             Some(Ok(audio)) => {
                 audio.sync_queue();
@@ -1689,6 +1857,8 @@ impl Browser {
         }
         if matches!(self.transport, Transport::Playing(_)) {
             ctx.request_repaint_after(REPLAY_TICK);
+        } else if let Some(until) = self.review_run.as_ref().and_then(|run| run.gap_until) {
+            ctx.request_repaint_after(until.saturating_duration_since(Instant::now()));
         }
     }
     fn capture_logic(&mut self, ctx: &egui::Context) {
@@ -1961,6 +2131,63 @@ impl Browser {
         if ctx.text_edit_focused() {
             return;
         }
+        if self.review_run.is_some() {
+            let (verify, next, previous, pause, replay, note, escape) = ctx.input_mut(|input| {
+                (
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::V)
+                        || input.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::Space),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::R),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::N),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+                )
+            });
+            if escape {
+                self.leave_review_run(ctx);
+                return;
+            }
+            if verify {
+                let turn = self.review_run.as_ref().and_then(|run| run.current());
+                if let Some(turn) = turn
+                    && self.verify_turn(turn)
+                {
+                    let next = self.review_run.as_mut().and_then(|run| run.next());
+                    if let Some(next) = next {
+                        self.stop_audio();
+                        self.select(next);
+                        if let Some(run) = self.review_run.as_mut() {
+                            run.begin_gap(Instant::now());
+                        }
+                    } else {
+                        self.stop_audio();
+                        if let Some(run) = self.review_run.as_mut() {
+                            run.complete = true;
+                        }
+                    }
+                }
+            } else if next {
+                self.review_move(1, true);
+            } else if previous {
+                self.review_move(-1, true);
+            } else if pause {
+                self.play_selected();
+            } else if replay {
+                self.review_move(0, true);
+            } else if note {
+                self.open_note_composer(ctx);
+                self.notes.hold_begin();
+                ctx.input_mut(|input| drop_held_n(&mut input.events));
+            }
+            return;
+        }
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::V))
+            && let Some(turn) = self.selected
+            && self.review_flags().get(turn).copied().unwrap_or(false)
+        {
+            self.verify_turn(turn);
+        }
         let (fullscreen, sounds_right, heard) = ctx.input_mut(|input| {
             (
                 input.consume_key(egui::Modifiers::NONE, egui::Key::F),
@@ -2145,6 +2372,12 @@ impl Browser {
         let mut live = false;
         let mut logic = false;
         let mut final_cut = false;
+        let mut review_changes = false;
+        let review_count = self
+            .review_flags()
+            .into_iter()
+            .filter(|needs| *needs)
+            .count();
         let export = self
             .export_command
             .clone()
@@ -2210,6 +2443,17 @@ impl Browser {
                 self.open_outliers();
                 ui.close();
             }
+            if ui
+                .add_enabled(
+                    review_count > 0,
+                    egui::Button::new(format!("Review changes ({review_count})")),
+                )
+                .on_disabled_hover_text("No turns need review")
+                .clicked()
+            {
+                review_changes = true;
+                ui.close();
+            }
             ui.separator();
             if ui
                 .add_enabled(live_reason.is_none(), egui::Button::new("Open in Live"))
@@ -2271,9 +2515,27 @@ impl Browser {
         reload |= actions
             .add_enabled(self.pending.is_none(), egui::Button::new("Reload"))
             .clicked();
+        review_changes |= actions
+            .add_enabled(
+                review_count > 0,
+                egui::Button::new(format!("Review changes {review_count}")),
+            )
+            .on_disabled_hover_text("No turns need review")
+            .clicked();
+        if self
+            .review_undo
+            .as_ref()
+            .is_some_and(|undo| Instant::now() < undo.until)
+            && actions.button("Undo verify").clicked()
+        {
+            self.undo_review();
+        }
         open |= actions.button("Open").clicked();
         if self.preferences.show_ai && actions.button("AI").clicked() {
             self.ai.expanded = !self.ai.expanded;
+        }
+        if review_changes {
+            self.start_review_run(ui.ctx());
         }
         let identity = Rect::from_min_max(
             remaining.min,
@@ -3110,31 +3372,139 @@ impl Browser {
             return;
         };
         let position = self.audio_position();
-        let Some(frame) = self.picture_frame(turn, position) else {
-            return;
-        };
-        let motion = if self.harness {
-            None
-        } else if let Some(path) = frame.clip.as_ref() {
-            let rect = ui.max_rect();
-            let (decode_w, decode_h) =
-                picture::Preview::P1080.decode_size(rect.width(), rect.height());
-            self.motion
-                .present(ui.ctx(), path, frame.clip_ms, decode_w, decode_h)
+        if let Some(frame) = self.picture_frame(turn, position) {
+            let motion = if self.harness {
+                None
+            } else if let Some(path) = frame.clip.as_ref() {
+                let rect = ui.max_rect();
+                let (decode_w, decode_h) =
+                    picture::Preview::P1080.decode_size(rect.width(), rect.height());
+                self.motion
+                    .present(ui.ctx(), path, frame.clip_ms, decode_w, decode_h)
+            } else {
+                self.motion.idle();
+                None
+            };
+            if picture::show_fullscreen(
+                ui,
+                &frame,
+                self.preferences.picture_youtube,
+                &mut self.picture_tex,
+                motion.as_ref(),
+                self.picture_fullscreen_since
+                    .is_some_and(|started| started.elapsed() < Duration::from_secs(4)),
+            ) {
+                self.set_picture_fullscreen(ui.ctx(), false);
+            }
         } else {
             self.motion.idle();
-            None
+        }
+        if self.review_run.is_some() {
+            self.show_review_hud(ui.ctx());
+        }
+    }
+
+    fn show_review_hud(&mut self, ctx: &egui::Context) {
+        let Some(run) = self.review_run.as_ref() else {
+            return;
         };
-        if picture::show_fullscreen(
-            ui,
-            &frame,
-            self.preferences.picture_youtube,
-            &mut self.picture_tex,
-            motion.as_ref(),
-            self.picture_fullscreen_since
-                .is_some_and(|started| started.elapsed() < Duration::from_secs(4)),
-        ) {
-            self.set_picture_fullscreen(ui.ctx(), false);
+        let current = run.current();
+        let heading = if run.complete {
+            "All changes verified".to_owned()
+        } else {
+            format!("Review {} of {}", run.pos + 1, run.queue.len())
+        };
+        let text = current.map_or_else(String::new, |turn| {
+            self.editing.body(turn).map_or_else(
+                || {
+                    self.episode
+                        .as_ref()
+                        .and_then(|episode| episode.turns.get(turn))
+                        .map(|turn| turn.first_words.clone())
+                        .unwrap_or_default()
+                },
+                |body| script::display_body(body),
+            )
+        });
+        let open_notes = current.map_or_else(Vec::new, |turn| {
+            let Some(episode) = &self.episode else {
+                return Vec::new();
+            };
+            self.notes.store.as_ref().map_or_else(Vec::new, |store| {
+                store
+                    .resolved(episode)
+                    .into_iter()
+                    .filter(|note| note.turn_idx == Some(turn) && note.note.is_open())
+                    .map(|note| note.note.text)
+                    .collect()
+            })
+        });
+        let undo_available = self
+            .review_undo
+            .as_ref()
+            .is_some_and(|undo| Instant::now() < undo.until);
+        let mut verify = false;
+        let mut leave = false;
+        let mut undo = false;
+        egui::Area::new(egui::Id::new("review_supercut_hud"))
+            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -28.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(t::bg_surface().gamma_multiply(0.96))
+                    .stroke(egui::Stroke::new(t::BORDER, t::status_warning()))
+                    .corner_radius(t::RADIUS_DIALOG as u8)
+                    .inner_margin(egui::Margin::same(t::SPACE_14 as i8))
+                    .show(ui, |ui| {
+                        ui.set_width(560.0);
+                        ui.heading(t::heading(heading, t::SECTION_TITLE));
+                        if !text.is_empty() {
+                            ui.label(t::text(text, t::BODY, t::text_primary()));
+                        }
+                        for note in open_notes {
+                            ui.label(t::text(format!("⚑ {note}"), t::SECONDARY, t::note()));
+                        }
+                        ui.horizontal(|ui| {
+                            if !run.complete {
+                                verify = t::primary_button(ui, "✓ Verify and next", None, true)
+                                    .clicked();
+                            }
+                            if undo_available {
+                                undo = t::secondary_button(ui, "Undo verify", None, true).clicked();
+                            }
+                            leave =
+                                t::secondary_button(ui, "Leave review  Esc", None, true).clicked();
+                        });
+                        ui.label(t::text(
+                            "V/Enter verify · ←/→ move · Space pause · R replay · N note",
+                            t::CAPTION,
+                            t::text_muted(),
+                        ));
+                    });
+            });
+        if verify
+            && let Some(turn) = current
+            && self.verify_turn(turn)
+        {
+            let next = self.review_run.as_mut().and_then(|run| run.next());
+            if let Some(next) = next {
+                self.stop_audio();
+                self.select(next);
+                if let Some(run) = self.review_run.as_mut() {
+                    run.begin_gap(Instant::now());
+                }
+            } else {
+                self.stop_audio();
+                if let Some(run) = self.review_run.as_mut() {
+                    run.complete = true;
+                }
+            }
+        }
+        if leave {
+            self.leave_review_run(ctx);
+        }
+        if undo {
+            self.undo_review();
         }
     }
 
@@ -3400,6 +3770,7 @@ impl Browser {
                 }
                 counts
             };
+            let review_flags = self.review_flags();
             let (clicked, edit_action, bubble_action) = if mode != InspectorMode::SelectedTurn {
                 match mode {
                     InspectorMode::Jobs => self.jobs_panel(&mut view::region(
@@ -3471,6 +3842,7 @@ impl Browser {
                     &self.jobs.selected,
                     &edited,
                     &self.jobs.regenerated,
+                    &review_flags,
                     &note_counts,
                     markers.is_none(),
                     &self.find,
@@ -3532,6 +3904,9 @@ impl Browser {
                     table::BubbleAction::HeardCancel => self.human_heard = None,
                     table::BubbleAction::UndoVerdict(idx) => {
                         self.record_human_verdict(idx, crate::human_verdicts::Verdict::Undo, None)
+                    }
+                    table::BubbleAction::Verify(idx) => {
+                        self.verify_turn(idx);
                     }
                 }
             }

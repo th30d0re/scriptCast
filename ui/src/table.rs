@@ -444,6 +444,7 @@ pub enum BubbleAction {
     HeardSave,
     HeardCancel,
     UndoVerdict(usize),
+    Verify(usize),
 }
 
 /// The "I heard…" line. `Some(true)` saves (Enter), `Some(false)` cancels (Escape).
@@ -559,6 +560,7 @@ pub fn show(
     multi: &std::collections::BTreeSet<usize>,
     edited: &[usize],
     regenerated: &[usize],
+    needs_review: &[bool],
     note_counts: &[usize],
     mismatch: bool,
     find: &crate::find_replace::FindReplace,
@@ -855,8 +857,20 @@ pub fn show(
             );
             let highlighted = selected == Some(idx) || playing == Some(idx) || multi.contains(&idx);
             let failed = turn.verification == V::Failed && !rendering;
+            let review = needs_review.get(idx).copied().unwrap_or(false);
+            if review {
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        true,
+                        format!("Turn {} needs review", turn.index),
+                    )
+                });
+            }
             let fill = if failed {
                 t::bg_danger_row()
+            } else if review {
+                t::bg_review_row()
             } else if highlighted {
                 t::bg_selected()
             } else {
@@ -1094,6 +1108,7 @@ pub fn show(
                     playing == Some(idx),
                     enabled,
                     !turn.wav_paths.is_empty(),
+                    review,
                     editing,
                     &mut bubble_action,
                 );
@@ -1359,6 +1374,7 @@ fn paint_action_strip(
     playing: bool,
     enabled: bool,
     has_audio: bool,
+    needs_review: bool,
     editing: &mut Editing,
     action: &mut Option<BubbleAction>,
 ) -> bool {
@@ -1378,13 +1394,14 @@ fn paint_action_strip(
         playing,
         enabled,
         has_audio,
+        needs_review,
         editing,
         action,
     )
 }
 
 fn action_strip_rect(bubble: Rect) -> Rect {
-    let count = 5.0;
+    let count = 6.0;
     let strip_w = t::CHAT_ACTION * count + t::SPACE_2 * (count - 1.0) + t::SPACE_4 * 2.0;
     Rect::from_min_size(
         pos2(
@@ -1404,10 +1421,19 @@ fn paint_actions(
     playing: bool,
     enabled: bool,
     has_audio: bool,
+    needs_review: bool,
     editing: &mut Editing,
     action: &mut Option<BubbleAction>,
 ) -> bool {
     let mut used = false;
+    if needs_review {
+        let verify = mini_label(&mut strip_ui, "✓").on_hover_text("Verify");
+        verify.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Verify"));
+        if verify.clicked() {
+            *action = Some(BubbleAction::Verify(idx));
+            used = true;
+        }
+    }
     let play_icon = if playing {
         "pause-16-on-accent"
     } else {
@@ -1572,7 +1598,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn action_strip_clears_text_and_fits_all_five_buttons() {
+    fn action_strip_clears_text_and_fits_all_six_buttons() {
         for width in [360.0, 600.0, 900.0] {
             let bubble = Rect::from_min_size(
                 pos2(12.0, t::CHAT_ROW_GAP),
@@ -1583,7 +1609,7 @@ mod tests {
             assert!(strip.top() < bubble.top() && strip.bottom() > bubble.top());
             assert!(strip.bottom() < bubble.top() + t::CHAT_BUBBLE_PAD_Y);
             assert!(strip.right() <= bubble.right());
-            assert!(strip.width() >= 5.0 * t::CHAT_ACTION + 4.0 * t::SPACE_2 + 2.0 * t::SPACE_4);
+            assert!(strip.width() >= 6.0 * t::CHAT_ACTION + 5.0 * t::SPACE_2 + 2.0 * t::SPACE_4);
             assert!(t::CHAT_NAME_GAP >= bubble.top() - strip.top());
         }
     }
