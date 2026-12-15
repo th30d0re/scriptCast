@@ -356,7 +356,10 @@ def _run(args, progress: Progress) -> int:
                 "verbose": False,
                 "word_timestamps": bool(readings),
             }
-            if hints_used:
+            # Whisper loops ("Oh Oh Oh ...") when a vocabulary prompt meets word
+            # timestamps (measured on whisper-tiny: 42 of 43 turns), so turns
+            # that need word timings go without the prompt.
+            if hints_used and not transcribe_kwargs["word_timestamps"]:
                 transcribe_kwargs["initial_prompt"] = hints
             result = mlx_whisper.transcribe(str(wav), **transcribe_kwargs)
             heard_parts.append(result["text"].strip())

@@ -211,6 +211,80 @@ def test_hints_passed_to_transcribe(tmp_path: Path, monkeypatch):
     assert data[0]["feedback"] == {"accepted": 0, "hints": True}
 
 
+def test_hints_skipped_when_word_timestamps_are_on(tmp_path: Path, monkeypatch):
+    script = tmp_path / "script.md"
+    script.write_text("Alice (00:00)\nWe read the record.\n", encoding="utf-8")
+    wav = tmp_path / "0-0.wav"
+    wav.write_bytes(b"RIFF....")
+    from scriptcast.parser import parse_transcript
+    from scriptcast.markup import tokenize_markup
+
+    turns = tokenize_markup(parse_transcript(script))
+    turn = turns[0]
+    manifest = {
+        "turns": [
+            {
+                "turn_id": turn.turn_id,
+                "turn_index": 0,
+                "speaker_id": "alice",
+                "segments": [
+                    {
+                        "segment_wav": wav.name,
+                        "chunk_index": 0,
+                        "start_ms": 0,
+                        "duration_ms": 1000,
+                    }
+                ],
+            }
+        ]
+    }
+    (tmp_path / "episode_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (tmp_path / "scriptcast.toml").write_text('voices = "voices.yaml"\n', encoding="utf-8")
+    (tmp_path / "voices.yaml").write_text("alice: {}\n", encoding="utf-8")
+    from scriptcast import review
+
+    review.append_review(
+        tmp_path,
+        {
+            "turn_id": "x",
+            "episode": "EP",
+            "span": {"start_token": 0, "end_token": 1},
+            "script_text": "rare potestas lemma",
+            "heard": {"whisper": "rare potty lemma"},
+            "outcome": "recognizer_misheard",
+            "timestamp": "2026-10-04T12:00:00Z",
+        },
+    )
+    calls = []
+
+    def fake_transcribe(path, **kwargs):
+        calls.append(kwargs)
+        return {"text": "We read the record.", "segments": []}
+
+    monkeypatch.setenv("SCRIPTCAST_PROJECT", str(tmp_path))
+    monkeypatch.setitem(__import__("sys").modules, "mlx_whisper", type("M", (), {
+        "transcribe": staticmethod(fake_transcribe),
+    })())
+    out = tmp_path / "stress.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "scriptcast-verify",
+            str(tmp_path),
+            "--transcript",
+            str(script),
+            "--json-out",
+            str(out),
+            "--no-stutter",
+        ],
+    )
+    assert vr.main() == 0
+    # A vocabulary prompt plus word timestamps makes Whisper loop.
+    assert calls and calls[0]["word_timestamps"] is True
+    assert "initial_prompt" not in calls[0]
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data[0]["feedback"] == {"accepted": 0, "hints": True}
+
 def test_no_feedback_flag_skips_hints_and_accepted(tmp_path: Path, monkeypatch):
     script = tmp_path / "script.md"
     script.write_text("Alice (00:00)\nHello potestas today.\n", encoding="utf-8")
