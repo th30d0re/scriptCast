@@ -4,6 +4,7 @@
 //! made by an agent (or another open app) intact, including fields this version
 //! of the UI does not know about.
 
+use crate::agent_send::{self, Agent, BriefInput, BriefNote, Run, RunState};
 use crate::episode::Episode;
 use crate::{dictate, theme as t, view};
 use eframe::egui::{self, Align, Layout, Sense};
@@ -13,6 +14,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    process::Command,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -315,6 +317,15 @@ pub struct NotesUi {
     delete_confirm: Option<String>,
     pub notice: Option<String>,
     dictate: dictate::Dictation,
+    send_confirm: bool,
+    send_error: Option<String>,
+    run: Option<Run>,
+}
+
+pub struct AgentControls<'a> {
+    pub selected: &'a mut Agent,
+    pub installed: &'a [(Agent, PathBuf)],
+    pub busy: bool,
 }
 
 impl NotesUi {
@@ -324,6 +335,16 @@ impl NotesUi {
         self.open_only = true;
         self.delete_confirm = None;
         self.notice = None;
+        self.send_confirm = false;
+        // A reload must not kill an agent that is still working on the notes.
+        let running = self
+            .run
+            .as_mut()
+            .is_some_and(|run| matches!(run.poll(), RunState::Running { .. }));
+        if !running {
+            self.send_error = None;
+            self.run = None;
+        }
     }
 
     pub fn poll(&mut self) -> bool {
@@ -541,7 +562,12 @@ impl NotesUi {
         }
     }
 
-    pub fn show_panel(&mut self, ui: &mut egui::Ui, episode: &Episode) -> Option<Resolved> {
+    pub fn show_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        episode: &Episode,
+        controls: AgentControls<'_>,
+    ) -> Option<Resolved> {
         let mut jump = None;
         ui.heading(
             egui::RichText::new(format!("Notes {}", self.open_count()))
@@ -551,6 +577,7 @@ impl NotesUi {
             ui.selectable_value(&mut self.open_only, true, "Open");
             ui.selectable_value(&mut self.open_only, false, "All");
         });
+        self.show_agent_row(ui, episode, controls);
         ui.separator();
         if let Some(notice) = &self.notice {
             ui.label(t::text(notice, t::SECONDARY, t::text_muted()));
@@ -692,6 +719,214 @@ impl NotesUi {
         }
         jump
     }
+
+    fn show_agent_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        episode: &Episode,
+        controls: AgentControls<'_>,
+    ) {
+        let open_count = self.open_count();
+        let installed_path = |agent| {
+            controls
+                .installed
+                .iter()
+                .find(|(candidate, _)| *candidate == agent)
+                .map(|(_, path)| path.clone())
+        };
+        if installed_path(*controls.selected).is_none()
+            && let Some((agent, _)) = controls.installed.first()
+        {
+            *controls.selected = *agent;
+        }
+        let state = self.run.as_mut().map(Run::poll);
+        let active = matches!(state, Some(RunState::Running { .. }));
+
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("notes_agent")
+                .selected_text(controls.selected.label())
+                .show_ui(ui, |ui| {
+                    for agent in Agent::ALL {
+                        let installed = installed_path(agent).is_some();
+                        let response = ui.add_enabled(
+                            installed,
+                            egui::Button::selectable(
+                                *controls.selected == agent,
+                                agent.label(),
+                            ),
+                        );
+                        if response.clicked() {
+                            *controls.selected = agent;
+                        }
+                        if !installed {
+                            response.on_disabled_hover_text("not installed");
+                        }
+                    }
+                });
+
+            let disabled_reason = if open_count == 0 {
+                Some("There are no open notes")
+            } else if controls.installed.is_empty() {
+                Some("No supported agent is installed")
+            } else if active {
+                Some("An agent is already running")
+            } else if controls.busy {
+                Some("Wait for the current job or script edit to finish")
+            } else {
+                None
+            };
+            let response = ui.add_enabled(
+                disabled_reason.is_none(),
+                egui::Button::new(format!("Send {open_count} open notes")),
+            );
+            if let Some(reason) = disabled_reason {
+                response.clone().on_disabled_hover_text(reason);
+            }
+            if response.clicked() {
+                self.send_confirm = true;
+            }
+        });
+
+        match state {
+            Some(RunState::Running { started }) => {
+                let run = self.run.as_ref().unwrap();
+                let elapsed = started.elapsed().as_secs();
+                ui.horizontal(|ui| {
+                    ui.label(t::text(
+                        format!(
+                            "Running {}… {:02}:{:02}",
+                            run.agent().label(),
+                            elapsed / 60,
+                            elapsed % 60
+                        ),
+                        t::SECONDARY,
+                        t::text_muted(),
+                    ));
+                    if t::secondary_button(ui, "Stop", None, true).clicked() {
+                        run.stop();
+                    }
+                });
+            }
+            Some(RunState::Finished { code, log }) => {
+                let agent = self.run.as_ref().unwrap().agent();
+                ui.horizontal(|ui| {
+                    ui.label(t::text(
+                        format!("{} finished (exit {code})", agent.label()),
+                        t::SECONDARY,
+                        if code == 0 {
+                            t::text_muted()
+                        } else {
+                            t::status_failed()
+                        },
+                    ));
+                    if t::secondary_button(ui, "Open log", None, true).clicked()
+                        && let Err(error) = Command::new("open").arg("-R").arg(&log).spawn()
+                    {
+                        self.send_error = Some(format!("Could not reveal log: {error}"));
+                    }
+                });
+                ui.label(t::text(
+                    agent_send::log_tail(&log),
+                    t::CAPTION,
+                    t::text_subtle(),
+                ));
+            }
+            Some(RunState::Failed(error)) => {
+                ui.label(t::text(error, t::CAPTION, t::status_failed()));
+            }
+            None => {}
+        }
+        if let Some(error) = &self.send_error {
+            ui.label(t::text(error, t::CAPTION, t::status_failed()));
+        }
+
+        if self.send_confirm {
+            let cwd = agent_send::agent_cwd(episode.script_path.as_deref(), &episode.dir);
+            let mut send = false;
+            let mut cancel = false;
+            egui::Modal::new(egui::Id::new("send_notes_agent"))
+                .backdrop_color(t::bg_scrim())
+                .frame(
+                    egui::Frame::new()
+                        .fill(t::bg_raised())
+                        .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
+                        .corner_radius(t::RADIUS_DIALOG as u8)
+                        .inner_margin(t::DIALOG_PADDING),
+                )
+                .show(ui.ctx(), |ui| {
+                    ui.set_width(t::DIALOG_WIDTH - t::DIALOG_PADDING * 2.0);
+                    ui.label(t::heading(
+                        format!(
+                            "Send {open_count} open notes to {}?",
+                            controls.selected.label()
+                        ),
+                        t::DIALOG_TITLE,
+                    ));
+                    ui.label(format!(
+                        "It will edit the script text in {} and may mark notes done.",
+                        cwd.display()
+                    ));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        send = ui.button("Send").clicked();
+                        cancel = t::secondary_button(ui, "Cancel", None, true).clicked();
+                    });
+                });
+            if cancel {
+                self.send_confirm = false;
+            } else if send {
+                self.send_confirm = false;
+                let input = BriefInput {
+                    episode_id: episode.manifest.episode_id.clone(),
+                    episode_dir: episode.dir.clone(),
+                    script_path: episode.script_path.clone(),
+                    notes: self
+                        .store
+                        .as_ref()
+                        .map(|store| {
+                            store
+                                .notes
+                                .iter()
+                                .map(|note| BriefNote {
+                                    turn: note.turn,
+                                    turn_id: note.turn_id.clone(),
+                                    time: brief_time(note.ms),
+                                    speaker: note.speaker.clone(),
+                                    line: note.line.clone(),
+                                    text: note.text.clone(),
+                                    id: note.id.clone(),
+                                    status: note.status.clone(),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                };
+                let result = installed_path(*controls.selected)
+                    .ok_or_else(|| format!("{} is not installed", controls.selected.label()))
+                    .and_then(|program| {
+                        Run::start(
+                            *controls.selected,
+                            program,
+                            agent_send::build_brief(&input),
+                            cwd,
+                            &episode.dir,
+                        )
+                    });
+                match result {
+                    Ok(run) => {
+                        self.send_error = None;
+                        self.run = Some(run);
+                    }
+                    Err(error) => self.send_error = Some(error),
+                }
+            }
+        }
+    }
+}
+
+fn brief_time(ms: u64) -> String {
+    let minutes = ms / 60_000;
+    let seconds = (ms % 60_000) as f64 / 1000.0;
+    format!("{minutes:02}:{seconds:04.1}")
 }
 
 fn unique_suffix() -> String {

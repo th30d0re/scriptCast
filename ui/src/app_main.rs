@@ -133,6 +133,9 @@ struct Preferences {
     /// A 4K file is never played at 4K.
     #[serde(default)]
     picture_preview: picture::Preview,
+    /// CLI agent used by the Notes tab's Send to AI control.
+    #[serde(default)]
+    notes_agent: crate::agent_send::Agent,
 }
 fn default_true() -> bool {
     true
@@ -161,6 +164,7 @@ impl Default for Preferences {
             retime_on_open: true,
             picture_youtube: true,
             picture_preview: picture::Preview::P1080,
+            notes_agent: crate::agent_send::Agent::default(),
         }
     }
 }
@@ -316,6 +320,7 @@ pub struct Browser {
     table_cache: table::TextCache,
     jobs: jobs::Jobs,
     notes: notes::NotesUi,
+    notes_agents: Vec<(crate::agent_send::Agent, PathBuf)>,
     installer: installer::Installer,
     export_command: Option<Result<ExportCommand, String>>,
     live_task: Option<DawTask>,
@@ -507,6 +512,10 @@ impl Browser {
             pair_endpoint: None,
             pending_review: cli.review.is_some(),
             notes: notes::NotesUi::default(),
+            notes_agents: crate::agent_send::Agent::ALL
+                .into_iter()
+                .filter_map(|agent| crate::agent_send::locate(agent).map(|path| (agent, path)))
+                .collect(),
             ..Self::default()
         };
         if let Some(state) = cli.install_sheet.as_deref() {
@@ -3263,6 +3272,11 @@ impl Browser {
                         t::bg_surface(),
                     )),
                     InspectorMode::Notes => {
+                        let controls = notes::AgentControls {
+                            selected: &mut self.preferences.notes_agent,
+                            installed: &self.notes_agents,
+                            busy: self.jobs.busy() || self.editing.busy(),
+                        };
                         let jump = self.notes.show_panel(
                             &mut view::region(
                                 ui,
@@ -3271,6 +3285,7 @@ impl Browser {
                                 t::bg_surface(),
                             ),
                             self.episode.as_ref().unwrap(),
+                            controls,
                         );
                         if let Some(note) = jump {
                             self.jump_to_note(note);

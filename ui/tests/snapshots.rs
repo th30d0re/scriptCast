@@ -20,28 +20,32 @@ struct Slot {
 }
 
 fn harness(args: Vec<OsString>) -> Harness<'static, Slot> {
-    let mut harness = Harness::builder()
+    harness_with_renderer(args, true)
+}
+
+fn harness_with_renderer(args: Vec<OsString>, wgpu: bool) -> Harness<'static, Slot> {
+    let builder = Harness::builder()
         .with_size(SIZE)
-        .with_pixels_per_point(1.0)
-        .wgpu()
-        .build_ui_state(
-            move |ui, slot: &mut Slot| {
-                // Named faces are only visible on the frame after `set_fonts`.
-                if !slot.fonts {
-                    scriptcast_ui::theme::apply(ui.ctx());
-                    slot.fonts = true;
-                    return;
-                }
-                if slot.app.is_none() {
-                    slot.app = Some(Browser::for_harness(ui.ctx(), args.clone()));
-                }
-                slot.app.as_mut().unwrap().harness_frame(ui);
-            },
-            Slot {
-                fonts: false,
-                app: None,
-            },
-        );
+        .with_pixels_per_point(1.0);
+    let builder = if wgpu { builder.wgpu() } else { builder };
+    let mut harness = builder.build_ui_state(
+        move |ui, slot: &mut Slot| {
+            // Named faces are only visible on the frame after `set_fonts`.
+            if !slot.fonts {
+                scriptcast_ui::theme::apply(ui.ctx());
+                slot.fonts = true;
+                return;
+            }
+            if slot.app.is_none() {
+                slot.app = Some(Browser::for_harness(ui.ctx(), args.clone()));
+            }
+            slot.app.as_mut().unwrap().harness_frame(ui);
+        },
+        Slot {
+            fonts: false,
+            app: None,
+        },
+    );
     // Waveform peaks arrive on a worker. Wait, then paint the settled frame.
     std::thread::sleep(std::time::Duration::from_millis(200));
     harness.run_steps(4);
@@ -104,6 +108,13 @@ fn episode_browser_idle() {
 #[test]
 fn selected_turn() {
     shot("selected_turn", episode_args(&["--select", "2"]));
+}
+
+#[test]
+fn notes_panel_has_send_to_agent_row() {
+    let harness = harness_with_renderer(episode_args(&["--inspector", "notes"]), false);
+    assert_eq!(harness.get_all_by_label("Send 0 open notes").count(), 1);
+    assert_inside_window(&harness);
 }
 
 #[test]
