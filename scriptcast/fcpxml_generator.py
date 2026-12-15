@@ -99,15 +99,48 @@ def _build_asset(
     return asset
 
 
+def _clip_length_ms(segment: SegmentResult, trim_to_speech: bool) -> int:
+    if trim_to_speech and 0 < segment.speech_duration_ms < segment.duration_ms:
+        return segment.speech_duration_ms
+    return segment.duration_ms
+
+
+def _editing_lanes(
+    placed: list[tuple[str, SegmentResult, int]], speaker_order: list[str], fps: int
+) -> list[int]:
+    """A lane for each clip. A speaker gets spare lanes where their own clips
+    overlap, because Final Cut will not hold two overlapping clips on one lane."""
+    lanes = [0] * len(placed)
+    next_lane = 1
+    slack_ms = 1000 / fps
+    for speaker in speaker_order:
+        mine = sorted(
+            (start, i) for i, (_, seg, start) in enumerate(placed) if seg.speaker_id == speaker
+        )
+        ends: list[float] = []
+        for start, i in mine:
+            for k, end in enumerate(ends):
+                if end <= start + slack_ms:
+                    break
+            else:
+                k = len(ends)
+                ends.append(0.0)
+            ends[k] = start + _clip_length_ms(placed[i][1], True)
+            lanes[i] = next_lane + k
+        next_lane += max(len(ends), 1)
+    return lanes
+
+
 def _build_asset_clip(
     resource_id: int,
     segment: SegmentResult,
     start_ms: int,
     lane: int,
     fps: int = _FRAME_RATE,
+    trim_to_speech: bool = False,
 ) -> ET.Element:
     """Build an FCPXML <asset-clip> element positioned on a lane."""
-    duration_s = segment.duration_ms / 1000.0
+    duration_s = _clip_length_ms(segment, trim_to_speech) / 1000.0
 
     clip = ET.Element(
         "asset-clip",
@@ -124,7 +157,9 @@ def _build_asset_clip(
     return clip
 
 
-def _build_picture_asset(resource_id: int, src: Path, duration_s: float, fps: int) -> ET.Element:
+def _build_picture_asset(
+    resource_id: int, src: Path, duration_s: float, fps: int, format_id: str = _FORMAT_ID
+) -> ET.Element:
     """Build a silent picture asset. Motion files stay picture-only."""
     abs_path = src.resolve()
     uid = hashlib.md5(str(abs_path).encode("utf-8")).hexdigest().upper()
@@ -138,7 +173,7 @@ def _build_picture_asset(resource_id: int, src: Path, duration_s: float, fps: in
             "duration": _time_str(duration_s, fps),
             "hasVideo": "1",
             "hasAudio": "0",
-            "format": _FORMAT_ID,
+            "format": format_id,
             "videoSources": "1",
         },
     )
@@ -185,6 +220,7 @@ def generate_fcpxml(
     height: int = 1080,
     fps: int = _FRAME_RATE,
     pictures: list[dict] | None = None,
+    trim_to_speech: bool = False,
 ) -> Path:
     """Generate an FCPXML file for Final Cut Pro from segment results.
 
@@ -204,6 +240,10 @@ def generate_fcpxml(
         fps: Frame rate used for the format resource and for time rounding.
         pictures: Silent picture cues with start_ms, end_ms, and src. Each one
             becomes a hasVideo=1, hasAudio=0 asset on the lane above the speakers.
+            A cue may also carry width and height (its own format) and
+            source_s (the file's real length, which caps the clip).
+        trim_to_speech: Cut each audio clip at its speech end and give a speaker
+            a spare lane wherever their clips still overlap.
 
     Returns:
         Path to the generated .fcpxml file.
@@ -300,25 +340,45 @@ def generate_fcpxml(
     )
 
     # Add all clips as connected clips on their speaker's lane
-    for ref_id, segment, start_ms in clips_by_resource:
-        lane = speaker_lane[segment.speaker_id]
+    editing_lanes = (
+        _editing_lanes(clips_by_resource, speaker_order, fps) if trim_to_speech else None
+    )
+    for index, (ref_id, segment, start_ms) in enumerate(clips_by_resource):
+        lane = editing_lanes[index] if editing_lanes else speaker_lane[segment.speaker_id]
         clip = _build_asset_clip(
             int(ref_id[1:]),  # strip 'r' prefix
             segment,
             start_ms,
             lane,
             fps,
+            trim_to_speech,
         )
         gap.append(clip)
 
-    picture_lane = (max(speaker_lane.values()) if speaker_lane else 0) + 1
+    picture_lane = (
+        max(editing_lanes) if editing_lanes else max(speaker_lane.values(), default=0)
+    ) + 1
+    picture_formats: dict[tuple, str] = {}
     for picture in pictures or []:
         src = Path(picture["src"])
         start_ms = int(picture["start_ms"])
         duration_s = (int(picture["end_ms"]) - start_ms) / 1000.0
+        source_s = float(picture.get("source_s") or duration_s)
+        duration_s = min(duration_s, source_s)
         if _time_str(duration_s, fps) == "0s":
             continue
-        asset = _build_picture_asset(resource_id, src, duration_s, fps)
+        format_id = _FORMAT_ID
+        size = (picture.get("width"), picture.get("height"))
+        if all(size) and size != (width, height):
+            format_id = picture_formats.get(size)
+            if format_id is None:
+                format_id = f"r{resource_id}"
+                resource_id += 1
+                attributes = _format_attributes(int(size[0]), int(size[1]), fps)
+                attributes["id"] = format_id
+                resources.insert(len(picture_formats) + 1, ET.Element("format", attributes))
+                picture_formats[size] = format_id
+        asset = _build_picture_asset(resource_id, src, source_s, fps, format_id)
         resources.append(asset)
         gap.append(_build_picture_clip(resource_id, src, start_ms, duration_s, picture_lane, fps))
         resource_id += 1

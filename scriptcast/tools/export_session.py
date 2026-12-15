@@ -113,10 +113,33 @@ def _load_segments(
     return episode_id, segments, positions
 
 
-def export_fcpxml(episode_dir: Path, output_path: Path | None = None) -> Path:
-    """Validate all inputs, then atomically publish one FCPXML file."""
+def export_fcpxml(
+    episode_dir: Path, output_path: Path | None = None, video: bool = False
+) -> Path:
+    """Validate all inputs, then atomically publish one FCPXML file.
+
+    With `video`, the picture runs go on a lane above the speakers and audio
+    clips are cut at their speech end, so the timeline opens ready to edit.
+    """
     episode_dir = episode_dir.resolve()
     episode_id, segments, positions = _load_segments(episode_dir)
+    extra: dict = {}
+    if video:
+        from scriptcast.video_cues import picture_cues, sequence_size
+
+        manifest = json.loads((episode_dir / "episode_manifest.json").read_text(encoding="utf-8"))
+        cues, missing = picture_cues(episode_dir, manifest)
+        if not cues:
+            raise ValueError("No picture runs were found under video/runs")
+        if missing:
+            print(
+                f"scriptcast-export: {len(missing)} shot runs have no clip and are left empty: "
+                + ", ".join(missing[:12]) + (" …" if len(missing) > 12 else ""),
+                file=sys.stderr,
+            )
+        width, height = sequence_size(cues)
+        extra = {"pictures": cues, "width": width, "height": height, "fps": 30,
+                 "trim_to_speech": True}
     output_path = (output_path if output_path is not None else episode_dir / f"{episode_id}.fcpxml").absolute()
     input_paths = {episode_dir / "episode_manifest.json"}
     input_paths.update(segment.wav_path.resolve() for segment in segments)
@@ -129,7 +152,9 @@ def export_fcpxml(episode_dir: Path, output_path: Path | None = None) -> Path:
     ) as temporary:
         temporary_path = Path(temporary.name)
     try:
-        generate_fcpxml(segments, temporary_path, position_map=positions, episode_id=episode_id)
+        generate_fcpxml(
+            segments, temporary_path, position_map=positions, episode_id=episode_id, **extra
+        )
         os.replace(temporary_path, output_path)
     finally:
         temporary_path.unlink(missing_ok=True)
@@ -223,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
                          help="print script tag validation JSON")
     formats.add_argument("--speakers-json", dest="format", action="store_const", const="speakers",
                          help="print configured speakers and archive clips as JSON")
+    parser.add_argument("--video", action="store_true",
+                        help="with --fcpxml, also place the picture runs on a video lane")
     parser.add_argument("--script", type=Path, help="override the transcript path for script modes")
     parser.add_argument("--voices", type=Path,
                         help="override the voices file for edit or speaker JSON")
@@ -250,7 +277,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("--script is only supported with JSON modes")
             if args.voices is not None or args.expect_sha256 is not None:
                 raise ValueError("--voices and --expect-sha256 are not supported with --fcpxml")
-            output = str(export_fcpxml(args.episode_dir, args.out))
+            output = str(export_fcpxml(args.episode_dir, args.out, args.video))
+        elif args.video:
+            raise ValueError("--video is only supported with --fcpxml")
         elif args.format == "tags":
             from scriptcast.script_edit import tags_json
 
