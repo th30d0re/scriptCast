@@ -224,6 +224,10 @@ pub fn text_audio_clip() -> Color32 {
 pub fn bg_audio_clip_badge() -> Color32 {
     palette().segment
 }
+/// The word being spoken: the accent, lifted toward white so it reads on dark surfaces.
+pub fn read_along_word() -> Color32 {
+    accent().lerp_to_gamma(Color32::WHITE, 0.3)
+}
 pub fn on_accent() -> Color32 {
     Color32::from_rgb(21, 28, 41)
 }

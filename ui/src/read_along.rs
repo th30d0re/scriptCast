@@ -188,7 +188,10 @@ impl Transcript {
         };
         let style = style.filter(|_| !merged.is_empty());
         let normal = egui::TextFormat::simple(t::font(t::BODY), t::text_primary());
-        let active_fmt = egui::TextFormat::simple(t::bold(t::BODY), t::on_accent());
+        // The word being spoken is bold accent-coloured text; words already spoken keep the
+        // normal colour and words still to come are dimmed. No filled pill.
+        let active_fmt = egui::TextFormat::simple(t::bold(t::BODY), t::read_along_word());
+        let upcoming = egui::TextFormat::simple(t::font(t::BODY), t::text_muted());
         let not_heard_inline = egui::TextFormat::simple(t::bold(t::BODY), t::status_failed());
         let not_heard_pill = egui::TextFormat::simple(t::bold(t::BODY), t::on_danger());
         let label_fmt = egui::TextFormat::simple(t::font(t::NOT_HEARD_LABEL), t::on_danger());
@@ -224,17 +227,10 @@ impl Transcript {
                                 &mut job,
                                 &mut job_chars,
                                 &text[s..e],
-                                t::READ_ALONG_PAD_X,
+                                0.0,
                                 active_fmt.clone(),
                             );
-                            let tail = append_section(
-                                &mut job,
-                                &mut job_chars,
-                                "\u{2009}",
-                                t::READ_ALONG_PAD_X,
-                                active_fmt.clone(),
-                            );
-                            accent_job.push(range.start..tail.end);
+                            accent_job.push(range);
                         } else {
                             let range = append_section(
                                 &mut job,
@@ -287,17 +283,10 @@ impl Transcript {
                         &mut job,
                         &mut job_chars,
                         slice,
-                        t::READ_ALONG_PAD_X,
+                        0.0,
                         active_fmt.clone(),
                     );
-                    let tail = append_section(
-                        &mut job,
-                        &mut job_chars,
-                        "\u{2009}",
-                        t::READ_ALONG_PAD_X,
-                        active_fmt.clone(),
-                    );
-                    accent_job.push(range.start..tail.end);
+                    accent_job.push(range);
                 }
                 (SpanKind::NotHeard, Some(NotHeardStyle::Inline)) => {
                     append_section(
@@ -309,7 +298,9 @@ impl Transcript {
                     );
                 }
                 _ => {
-                    append_section(&mut job, &mut job_chars, slice, 0.0, normal.clone());
+                    let after = active.as_ref().is_some_and(|a| start >= a.end);
+                    let format = if after { &upcoming } else { &normal };
+                    append_section(&mut job, &mut job_chars, slice, 0.0, format.clone());
                 }
             }
             i += 1;
@@ -376,19 +367,11 @@ impl Transcript {
     pub fn paint(&self, ui: &Ui, rect: Rect) {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let origin = pos2(rect.left(), rect.top() + t::SPACE_4);
-        // Danger under accent so the read-along pill wins on overlap.
-        for (pill, _) in self.pills.iter().filter(|(_, k)| *k == PillKind::Danger) {
+                for (pill, _) in self.pills.iter().filter(|(_, k)| *k == PillKind::Danger) {
             painter.rect_filled(
                 pill.translate(origin.to_vec2()),
                 t::READ_ALONG_RADIUS,
                 t::danger_pill(),
-            );
-        }
-        for (pill, _) in self.pills.iter().filter(|(_, k)| *k == PillKind::Accent) {
-            painter.rect_filled(
-                pill.translate(origin.to_vec2()),
-                t::READ_ALONG_RADIUS,
-                t::accent(),
             );
         }
         painter.galley(origin, self.galley.clone(), t::text_primary());
