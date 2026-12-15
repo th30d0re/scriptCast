@@ -461,3 +461,59 @@ fn logic_opener_runs_off_the_calling_thread() {
         [DawEvent::Finished(Ok("Opened in Logic".into()))]
     );
 }
+
+#[test]
+fn final_cut_opens_its_own_timeline_through_the_video_export() {
+    let scratch = Scratch::new();
+    let episode = scratch.episode();
+    let path = daw::final_cut_path(&episode);
+    assert_eq!(path, episode.dir.join("episode_small_final_cut.fcpxml"));
+    let command = daw::final_cut_command(&path);
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        [
+            OsStr::new("-b"),
+            OsStr::new("com.apple.FinalCutApp"),
+            path.as_os_str()
+        ]
+    );
+    // The fake exporter proves the flags: it writes only when given --video and --out PATH.
+    let program = scratch.executable(
+        "bin",
+        "[ \"$3\" = --video ] && [ \"$4\" = --out ] && echo '<fcpxml/>' > \"$5\" || exit 1",
+    );
+    let export = resolve_export_with(program.parent(), None, None);
+    let events = collect(DawTask::final_cut(
+        &episode,
+        export,
+        no_op,
+        egui::Context::default(),
+    ));
+    assert_eq!(
+        events.last(),
+        Some(&DawEvent::Finished(Ok("Opened in Final Cut Pro".into()))),
+        "{events:?}"
+    );
+    assert!(path.is_file());
+    assert!(daw::final_cut_is_fresh(&episode));
+}
+
+#[test]
+fn final_cut_timeline_is_stale_once_a_run_clip_folder_changes() {
+    let scratch = Scratch::new();
+    let episode = scratch.episode();
+    let path = daw::final_cut_path(&episode);
+    fs::write(&path, "xml").unwrap();
+    let manifest = episode.dir.join("episode_manifest.json");
+    mtime(&manifest, 100);
+    mtime(&path, 200);
+    assert!(daw::final_cut_is_fresh(&episode));
+    let runs = episode.dir.join("video/runs/1920x1080@30");
+    fs::create_dir_all(&runs).unwrap();
+    File::open(&runs)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(300)))
+        .unwrap();
+    assert!(!daw::final_cut_is_fresh(&episode));
+    assert!(daw::final_cut_disabled_reason(Some(&episode), &Err("no exporter".into())).is_some());
+}

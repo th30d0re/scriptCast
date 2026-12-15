@@ -349,6 +349,7 @@ pub struct Browser {
     export_command: Option<Result<ExportCommand, String>>,
     live_task: Option<DawTask>,
     logic_task: Option<DawTask>,
+    final_cut_task: Option<DawTask>,
     daw_notice: Option<Result<String, String>>,
     episode: Option<Episode>,
     ai: crate::ai_sidebar::AiSidebar,
@@ -2139,6 +2140,7 @@ impl Browser {
         let mut open = false;
         let mut live = false;
         let mut logic = false;
+        let mut final_cut = false;
         let export = self
             .export_command
             .clone()
@@ -2147,6 +2149,11 @@ impl Browser {
             Some("Preparing for Logic…".into())
         } else {
             daw::logic_disabled_reason(self.episode.as_ref(), &export)
+        };
+        let final_cut_reason = if self.final_cut_task.is_some() {
+            Some("Preparing for Final Cut Pro…".into())
+        } else {
+            daw::final_cut_disabled_reason(self.episode.as_ref(), &export)
         };
         let live_reason = if self.live_task.is_some() {
             Some("Opening in Live…".into())
@@ -2214,6 +2221,18 @@ impl Browser {
                 .clicked()
             {
                 logic = true;
+                ui.close();
+            }
+            if ui
+                .add_enabled(
+                    final_cut_reason.is_none(),
+                    egui::Button::new("Open in Final Cut Pro"),
+                )
+                .on_disabled_hover_text(final_cut_reason.as_deref().unwrap_or(""))
+                .on_hover_text("Audio lanes and the video runs, as an FCPXML timeline")
+                .clicked()
+            {
+                final_cut = true;
                 ui.close();
             }
             if ui.button("Pair iPad…").clicked() {
@@ -2296,6 +2315,24 @@ impl Browser {
                 episode,
                 export,
                 daw::logic_command,
+                ctx.clone(),
+            ));
+        }
+        if final_cut && let Some(episode) = &self.episode {
+            self.daw_notice = Some(Ok(if daw::final_cut_is_fresh(episode) {
+                "Opening in Final Cut Pro…".into()
+            } else {
+                format!(
+                    "Writing {} (audio and video)…",
+                    daw::filename(&daw::final_cut_path(episode))
+                )
+            }));
+            self.final_cut_task = Some(DawTask::final_cut(
+                episode,
+                self.export_command
+                    .clone()
+                    .unwrap_or_else(|| Err("Resolving CLI commands…".into())),
+                daw::final_cut_command,
                 ctx.clone(),
             ));
         }
@@ -2861,7 +2898,11 @@ impl Browser {
         }
     }
     fn poll_daw(&mut self) {
-        for task in [&mut self.live_task, &mut self.logic_task] {
+        for task in [
+            &mut self.live_task,
+            &mut self.logic_task,
+            &mut self.final_cut_task,
+        ] {
             while let Some(pending) = task.as_ref() {
                 match pending.receiver.try_recv() {
                     Ok(DawEvent::Progress(message)) => self.daw_notice = Some(Ok(message)),
