@@ -2328,14 +2328,10 @@ impl Browser {
             ));
         }
         if final_cut && let Some(episode) = &self.episode {
-            self.daw_notice = Some(Ok(if daw::final_cut_is_fresh(episode) {
-                "Opening in Final Cut Pro…".into()
-            } else {
-                format!(
-                    "Writing {} (audio and video)…",
-                    daw::filename(&daw::final_cut_path(episode))
-                )
-            }));
+            self.daw_notice = Some(Ok(format!(
+                "Writing {} (audio and video)…",
+                daw::filename(&daw::final_cut_path(episode))
+            )));
             self.final_cut_task = Some(DawTask::final_cut(
                 episode,
                 self.export_command

@@ -55,27 +55,12 @@ pub fn final_cut_path(episode: &Episode) -> PathBuf {
         .join(format!("{}_final_cut.fcpxml", episode.manifest.episode_id))
 }
 
-/// Fresh when newer than the manifest and every folder of run clips.
-pub fn final_cut_is_fresh(episode: &Episode) -> bool {
-    let path = final_cut_path(episode);
-    let modified = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
-    let Some(written) = modified(&path) else {
-        return false;
-    };
-    is_fresh(&path, &episode.dir)
-        && ["3840x2160@30", "1920x1080@30"]
-            .iter()
-            .filter_map(|res| modified(&episode.dir.join("video/runs").join(res)))
-            .all(|runs| runs <= written)
-}
-
 pub fn final_cut_disabled_reason(
     episode: Option<&Episode>,
     export: &Result<ExportCommand, String>,
 ) -> Option<String> {
     match episode {
         None => Some(NO_EPISODE.into()),
-        Some(episode) if final_cut_is_fresh(episode) => None,
         Some(_) => export.as_ref().err().cloned(),
     }
 }
@@ -168,7 +153,7 @@ impl DawTask {
         })
     }
 
-    /// Writes the video timeline when it is stale, then opens Final Cut Pro.
+    /// Rewrites the video timeline on every press, then opens Final Cut Pro.
     pub fn final_cut(
         episode: &Episode,
         export: Result<ExportCommand, String>,
@@ -177,21 +162,18 @@ impl DawTask {
     ) -> Self {
         let dir = episode.dir.clone();
         let path = final_cut_path(episode);
-        let fresh = final_cut_is_fresh(episode);
         Self::spawn(ctx, move |progress| {
-            if !fresh {
-                let export = export?;
-                progress(format!("Writing {} (audio and video)…", filename(&path)));
-                let out: &std::ffi::OsStr = path.as_os_str();
-                let mut command =
-                    export.command_with(&dir, &["--video".as_ref(), "--out".as_ref(), out]);
-                run(&mut command, "Final Cut export")?;
-                if !path.is_file() {
-                    return Err(format!(
-                        "Final Cut export did not create {}",
-                        path.display()
-                    ));
-                }
+            let export = export?;
+            progress(format!("Writing {} (audio and video)…", filename(&path)));
+            let out: &std::ffi::OsStr = path.as_os_str();
+            let mut command =
+                export.command_with(&dir, &["--video".as_ref(), "--out".as_ref(), out]);
+            run(&mut command, "Final Cut export")?;
+            if !path.is_file() {
+                return Err(format!(
+                    "Final Cut export did not create {}",
+                    path.display()
+                ));
             }
             run(&mut opener(&path), "Open in Final Cut Pro")?;
             Ok("Opened in Final Cut Pro".into())
