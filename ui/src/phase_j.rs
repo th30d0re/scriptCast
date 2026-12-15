@@ -937,10 +937,16 @@ impl Browser {
         }
     }
     fn note_failed_record(&mut self, record: &crate::detached::Record) {
-        if self.jobs.failure.is_some() || record.exit.is_none_or(|code| code == 0) {
+        if self.jobs.failure.is_some()
+            || record.exit.is_none_or(|code| code == 0)
+            || crate::detached::is_stale(&record.started)
+        {
             return;
         }
         let log = std::fs::read_to_string(&record.log).unwrap_or_default();
+        if crate::detached::flagged_turns(&record.preset, &log).is_some() {
+            return;
+        }
         let label = crate::runner::preset_label(&record.preset);
         let message = crate::detached::failure_banner(&label, &log);
         self.jobs.notice = Some(message.clone());
@@ -1143,6 +1149,15 @@ impl Browser {
                             }
                             JobState::Complete
                         }
+                        crate::detached::Watched::Failed
+                            if crate::detached::flagged_turns(
+                                &active.record.preset,
+                                &self.jobs.log.join("\n"),
+                            )
+                            .is_some() =>
+                        {
+                            JobState::Complete
+                        }
                         crate::detached::Watched::Failed => {
                             let log = self.jobs.log.join("\n");
                             let label = crate::runner::preset_label(&active.record.preset);
@@ -1157,8 +1172,16 @@ impl Browser {
                         }
                     };
                 if !matches!(self.jobs.state, JobState::Failed(_)) {
-                    self.jobs.notice =
-                        Some(format!("{} · {:?}", active.record.preset, self.jobs.state));
+                    self.jobs.notice = Some(
+                        crate::detached::flagged_turns(
+                            &active.record.preset,
+                            &self.jobs.log.join("\n"),
+                        )
+                        .map_or_else(
+                            || format!("{} · {:?}", active.record.preset, self.jobs.state),
+                            |n| format!("Verify flagged {n} turns. See the Verify tab."),
+                        ),
+                    );
                 }
             }
             if reload && !finish && self.phase.live_load.is_none() {

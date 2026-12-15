@@ -65,6 +65,13 @@ const DIR_LIST: [&str; 4] = [
 ];
 const LOCAL_FILES_NOTE: &str = "● Local files  Nothing uploaded. No connection required.";
 
+/// Where the reviewer was in an episode: the selected turn.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct Spot {
+    turn_id: String,
+    turn: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct RecentEpisode {
     id: String,
@@ -111,6 +118,9 @@ struct Preferences {
     /// When true the review table uses the full width (side panel hidden).
     #[serde(default)]
     inspector_hidden: bool,
+    /// The selected turn per episode folder, restored when it is opened again.
+    #[serde(default)]
+    spots: std::collections::BTreeMap<String, Spot>,
     /// Experimental: the AI sidebar on the left. Off until Settings turns it on.
     #[serde(default)]
     show_ai: bool,
@@ -156,6 +166,7 @@ impl Default for Preferences {
             inspector_width: None,
             picture_height: None,
             inspector_hidden: false,
+            spots: Default::default(),
             show_ai: false,
             appearance: t::Appearance::default(),
             edit_mode: editing::EditMode::default(),
@@ -1007,6 +1018,18 @@ impl Browser {
         self.selected = selected_id
             .and_then(|id| episode.turns.iter().position(|t| t.id == id))
             .or_else(|| previous_row.filter(|i| same && *i < episode.turns.len()));
+        let mut restored = None;
+        if !same
+            && self.selected.is_none()
+            && let Some(spot) = self.preferences.spots.get(&*episode.dir.to_string_lossy())
+        {
+            restored = episode
+                .turns
+                .iter()
+                .position(|turn| turn.id == spot.turn_id)
+                .or_else(|| Some(spot.turn).filter(|index| *index < episode.turns.len()));
+            self.selected = restored;
+        }
         if !same {
             self.jobs.regenerated.clear();
             if self.episode.is_some() {
@@ -1016,6 +1039,10 @@ impl Browser {
             self.timeline = TimelineView::initial(episode.total_ms);
         } else {
             self.timeline.zoom(1.0, episode.total_ms);
+        }
+        if let Some(turn) = restored.and_then(|index| episode.turns.get(index)) {
+            self.timeline
+                .reveal(turn.start_ms, turn.end_ms, episode.total_ms);
         }
         if episode.count(V::Failed) == 0 {
             self.filters.failed_only = false;
@@ -1272,6 +1299,25 @@ impl Browser {
             }
         }
     }
+    /// Keep the saved spot in step with the selected turn.
+    fn remember_spot(&mut self) {
+        let Some(episode) = &self.episode else { return };
+        let Some((index, turn)) = self
+            .selected
+            .and_then(|index| Some((index, episode.turns.get(index)?)))
+        else {
+            return;
+        };
+        let key = episode.dir.to_string_lossy();
+        let spot = Spot {
+            turn_id: turn.id.clone(),
+            turn: index,
+        };
+        if self.preferences.spots.get(&*key) != Some(&spot) {
+            self.preferences.spots.insert(key.into_owned(), spot);
+        }
+    }
+
     fn select(&mut self, index: usize) -> bool {
         if !self.editing.allow_selection(index, false) {
             return false;
@@ -3659,6 +3705,7 @@ impl eframe::App for Browser {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_load(ctx);
         self.poll_live(ctx);
+        self.remember_spot();
         self.poll_project(ctx);
         self.poll_jobs(ctx);
         self.poll_phase_j(ctx);
@@ -4391,6 +4438,22 @@ mod tests {
             ("First words", "Hello, world.")
         );
     }
+    #[test]
+    fn reopening_an_episode_returns_to_the_saved_spot() {
+        let ctx = egui::Context::default();
+        let mut app = Browser::default();
+        app.accept_episode(fixture(), &ctx);
+        app.select(2);
+        app.remember_spot();
+        let saved = serde_json::to_string(&app.preferences).unwrap();
+        let mut fresh = Browser::default();
+        fresh.preferences = serde_json::from_str(&saved).unwrap();
+        fresh.accept_episode(fixture(), &ctx);
+        assert_eq!(fresh.selected, Some(2));
+        let old: Preferences = serde_json::from_str("{}").unwrap();
+        assert!(old.spots.is_empty(), "old preferences carry no spots");
+    }
+
     #[test]
     fn ai_sidebar_is_off_unless_settings_turns_it_on() {
         assert!(!Preferences::default().show_ai);
