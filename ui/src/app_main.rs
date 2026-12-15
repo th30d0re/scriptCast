@@ -2259,6 +2259,11 @@ impl Browser {
             logic |= actions
                 .add_enabled(logic_reason.is_none(), egui::Button::new("Logic"))
                 .clicked();
+            final_cut |= actions
+                .add_enabled(final_cut_reason.is_none(), egui::Button::new("Final Cut"))
+                .on_disabled_hover_text(final_cut_reason.as_deref().unwrap_or(""))
+                .on_hover_text("Open the audio lanes and video runs in Final Cut Pro")
+                .clicked();
             live |= actions
                 .add_enabled(live_reason.is_none(), egui::Button::new("Live"))
                 .clicked();
