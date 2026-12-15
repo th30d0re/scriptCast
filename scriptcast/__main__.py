@@ -32,6 +32,7 @@ from scriptcast.platform_check import require_apple_silicon
 from scriptcast.post_processor import _measure_speech_duration, process_segment
 from scriptcast.progress import Progress
 from scriptcast.project import DEFAULTS, current
+from scriptcast.overlaps import resolve_overlaps, spans_from_results, summarize as summarize_shifts
 from scriptcast.render_state import (
     RenderState,
     SegmentPosition,
@@ -1311,6 +1312,17 @@ def _run(args, progress: Progress) -> None:
             progress=progress,
         )
     )
+
+    if position_map:
+        # Keeping positions stable lets a longer regenerated take run over the next turn.
+        position_map, shifted = resolve_overlaps(spans_from_results(segment_results), position_map)
+        if shifted:
+            index_by_id = {turn.turn_id: turn.turn_index for turn in turns}
+            for run in summarize_shifts(shifted, index_by_id):
+                print(
+                    f"Moved turns {run['first_turn']}-{run['last_turn']} later by up to "
+                    f"{run['max_shift_ms']} ms to remove overlapping speech."
+                )
 
     manifest_turns = (
         _turns_with_segments(turns, segment_results)
