@@ -131,6 +131,13 @@ def _editing_lanes(
     return lanes
 
 
+def _editing_name(segment: SegmentResult) -> str:
+    """`T070 Emmanuel Theodore`, plus the part number when a turn has several clips."""
+    speaker = segment.speaker_id.replace("_", " ").title()
+    part = f" part {segment.chunk_index + 1}" if segment.chunk_index else ""
+    return f"T{segment.turn_index:03d} {speaker}{part}"
+
+
 def _build_asset_clip(
     resource_id: int,
     segment: SegmentResult,
@@ -145,7 +152,7 @@ def _build_asset_clip(
     clip = ET.Element(
         "asset-clip",
         {
-            "name": segment.wav_path.stem,
+            "name": _editing_name(segment) if trim_to_speech else segment.wav_path.stem,
             "ref": f"r{resource_id}",
             "lane": str(lane),
             "offset": _ms_to_time_str(start_ms, fps),

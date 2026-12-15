@@ -95,10 +95,10 @@ class GenerateFcpxmlTests(TestCase):
             )
             doc = ET.parse(output).getroot()
         clips = {c.get("name"): c for c in doc.iter("asset-clip") if c.get("audioRole")}
-        self.assertEqual(clips["id0_chunk_0000"].get("duration"), "60/30s")
-        self.assertEqual(clips["id0_chunk_0000"].get("lane"), "1")
-        self.assertEqual(clips["id1_chunk_0000"].get("lane"), "2")
-        self.assertEqual(clips["id2_chunk_0000"].get("lane"), "3")
+        self.assertEqual(clips["T000 Host"].get("duration"), "60/30s")
+        self.assertEqual(clips["T000 Host"].get("lane"), "1")
+        self.assertEqual(clips["T001 Host"].get("lane"), "2")
+        self.assertEqual(clips["T002 Guest"].get("lane"), "3")
         pictures = [c for c in doc.iter("asset-clip") if not c.get("audioRole")
                     and c.get("name") == "S00-01"]
         self.assertEqual({c.get("lane") for c in pictures}, {"4"})
