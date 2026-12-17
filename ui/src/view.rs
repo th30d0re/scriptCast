@@ -1,8 +1,8 @@
-use eframe::egui::{self, Color32, CursorIcon, FontId, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use crate::{
     episode::{Speaker, VerificationState},
     theme as t,
 };
+use eframe::egui::{self, Color32, CursorIcon, FontId, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
 /// Result of a pane-boundary drag handle for one frame.
 pub struct SplitterOutcome {
@@ -59,7 +59,7 @@ fn splitter(
     let colour = if active {
         t::accent()
     } else {
-        t::BORDER_DEFAULT
+        t::border_default()
     };
     let line = if horizontal_bar {
         [
@@ -117,7 +117,7 @@ pub fn line(ui: &Ui, rect: Rect, value: &str, font: FontId, colour: Color32) {
 pub fn rule(ui: &Ui, rect: Rect) {
     ui.painter().line_segment(
         [rect.left_bottom(), rect.right_bottom()],
-        egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+        egui::Stroke::new(t::BORDER, t::border_default()),
     );
 }
 pub fn inset(rect: Rect, horizontal: f32, vertical: f32) -> Rect {
@@ -129,9 +129,9 @@ pub fn time(ms: u64) -> String {
 pub fn duration(ms: u64) -> String {
     format!("{:02}:{:02}", ms / 60000, (ms / 1000) % 60)
 }
-/// Widest `▎<display name>` across speakers in the speaker-label font. `▎` is
-/// not in OpenDyslexic, so it measures as the replacement glyph — roughly the
-/// width of the painted colour bar and its gap.
+/// Widest speaker name in the speaker-label font. The chat list no longer
+/// sizes a column from this; the old timeline still calls it.
+#[expect(dead_code)]
 pub fn speaker_label_width(ui: &Ui, speakers: &[Speaker]) -> f32 {
     speakers.iter().fold(0.0, |widest, speaker| {
         widest.max(t::text_width(
@@ -145,10 +145,10 @@ pub fn speaker_label_width(ui: &Ui, speakers: &[Speaker]) -> f32 {
 /// manufactures a result: turns without a `stress.json` entry are NotVerified.
 pub fn verification_label(state: VerificationState) -> (&'static str, Color32) {
     match state {
-        VerificationState::Passed => ("✓  Passed", t::STATUS_PASSED),
-        VerificationState::Failed => ("×  Failed", t::STATUS_FAILED),
-        VerificationState::NotVerified => ("Not verified", t::TEXT_SUBTLE),
-        VerificationState::MissingAudio => ("Missing audio", t::STATUS_FAILED),
+        VerificationState::Passed => ("✓  Passed", t::status_passed()),
+        VerificationState::Failed => ("×  Failed", t::status_failed()),
+        VerificationState::NotVerified => ("Not verified", t::text_subtle()),
+        VerificationState::MissingAudio => ("Missing audio", t::status_failed()),
     }
 }
 
@@ -158,7 +158,7 @@ pub fn turn_verification(
     regenerated: bool,
 ) -> (&'static str, Color32) {
     if regenerated {
-        ("Regenerated · not verified", t::TEXT_SUBTLE)
+        ("Regenerated · not verified", t::text_subtle())
     } else if stale_audio {
         ("Edited · audio stale", t::accent())
     } else {

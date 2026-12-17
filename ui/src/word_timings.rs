@@ -92,6 +92,32 @@ pub fn manifest_position(turn: &crate::episode::TurnEntry, mut position_ms: u64)
     turn.end_ms.saturating_sub(turn.start_ms)
 }
 
+/// Convert a manifest-relative playhead into the concatenated player clock,
+/// plus the segment and in-segment seek needed by rodio.
+pub fn playback_seek(
+    turn: &crate::episode::TurnEntry,
+    manifest_offset_ms: u64,
+) -> (usize, u64, u64) {
+    let target = turn.start_ms.saturating_add(manifest_offset_ms);
+    let mut segments: Vec<_> = turn.segments.iter().collect();
+    segments.sort_by_key(|segment| segment.chunk_index);
+    let mut concatenated = 0_u64;
+    for (index, segment) in segments.iter().enumerate() {
+        let end = segment.start_ms.saturating_add(segment.duration_ms);
+        if target < segment.start_ms {
+            return (index, 0, concatenated);
+        }
+        if target < end {
+            let within = target.saturating_sub(segment.start_ms);
+            return (index, within, concatenated.saturating_add(within));
+        }
+        concatenated = concatenated.saturating_add(segment.duration_ms);
+    }
+    let index = segments.len().saturating_sub(1);
+    let within = segments.last().map_or(0, |segment| segment.duration_ms);
+    (index, within, concatenated)
+}
+
 /// Gaps and silence do not highlight a neighbour. End boundaries are exclusive.
 pub fn current_word(words: &[Word], position_ms: u64) -> Option<usize> {
     words
@@ -148,6 +174,8 @@ mod tests {
         assert_eq!(manifest_position(&turn, 1000), 2000);
         assert_eq!(manifest_position(&turn, 1500), 2500);
         assert_eq!(manifest_position(&turn, 2000), 3000);
+        assert_eq!(playback_seek(&turn, 2500), (1, 500, 1500));
+        assert_eq!(playback_seek(&turn, 1500), (1, 0, 1000));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 mod capture;
+mod dictate;
 mod discrepancy_view;
 mod editing;
 mod find_replace;
@@ -6,6 +7,7 @@ mod inspector;
 mod installer;
 mod jobs;
 mod motion;
+mod notes;
 mod phase_j;
 mod phase_k;
 mod phase_l;
@@ -27,7 +29,7 @@ use crate::{
     theme as t,
     waveform::Waveforms,
 };
-use eframe::egui::{self, Align, Layout, Rect, Sense, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{self, Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use inspector::InspectorMode;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -39,7 +41,13 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use timeline::TimelineView;
+
+struct ReviewUndo {
+    turn: usize,
+    note_ids: Vec<String>,
+    until: Instant,
+}
+use timeline::{NoteMarker, TimelineView};
 
 const STORAGE_KEY: &str = "scriptcast_browser";
 const LOAD_NOTICE_DELAY: Duration = Duration::from_millis(150);
@@ -63,6 +71,13 @@ const DIR_LIST: [&str; 4] = [
 ];
 const LOCAL_FILES_NOTE: &str = "● Local files  Nothing uploaded. No connection required.";
 
+/// Where the reviewer was in an episode: the selected turn.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct Spot {
+    turn_id: String,
+    turn: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct RecentEpisode {
     id: String,
@@ -71,6 +86,14 @@ struct RecentEpisode {
     turns: usize,
     total_ms: u64,
 }
+const LIVE_TICK: Duration = Duration::from_secs(1);
+
+/// A background re-read started because files changed.
+struct LiveLoad {
+    receiver: mpsc::Receiver<Result<Episode, LoadError>>,
+    stamp: crate::live_refresh::Stamp,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Preferences {
@@ -95,9 +118,18 @@ struct Preferences {
     /// Inspector pane width for every mode; `None` uses each mode's default.
     #[serde(default)]
     inspector_width: Option<f32>,
+    /// Height of the picture block above the selected-turn details.
+    #[serde(default)]
+    picture_height: Option<f32>,
     /// When true the review table uses the full width (side panel hidden).
     #[serde(default)]
     inspector_hidden: bool,
+    /// The selected turn per episode folder, restored when it is opened again.
+    #[serde(default)]
+    spots: std::collections::BTreeMap<String, Spot>,
+    /// Experimental: the AI sidebar on the left. Off until Settings turns it on.
+    #[serde(default)]
+    show_ai: bool,
     /// Accent, speaker colours, and text scale.
     #[serde(default)]
     appearance: t::Appearance,
@@ -117,6 +149,9 @@ struct Preferences {
     /// A 4K file is never played at 4K.
     #[serde(default)]
     picture_preview: picture::Preview,
+    /// CLI agent used by the Notes tab's Send to AI control.
+    #[serde(default)]
+    notes_agent: crate::agent_send::Agent,
 }
 fn default_true() -> bool {
     true
@@ -135,7 +170,10 @@ impl Default for Preferences {
             output_device: None,
             timeline_height: None,
             inspector_width: None,
+            picture_height: None,
             inspector_hidden: false,
+            spots: Default::default(),
+            show_ai: false,
             appearance: t::Appearance::default(),
             edit_mode: editing::EditMode::default(),
             discrepancy_mode: crate::discrepancy::ReviewMode::default(),
@@ -143,6 +181,7 @@ impl Default for Preferences {
             retime_on_open: true,
             picture_youtube: true,
             picture_preview: picture::Preview::P1080,
+            notes_agent: crate::agent_send::Agent::default(),
         }
     }
 }
@@ -245,6 +284,39 @@ fn esc_action(transport: Transport) -> (Transport, EscAction) {
         (transport, EscAction::Nothing)
     }
 }
+
+/// Key repeats and typed "n" characters from a held N key.
+fn drop_held_n(events: &mut Vec<egui::Event>) {
+    events.retain(|event| match event {
+        egui::Event::Text(text) => !text.eq_ignore_ascii_case("n"),
+        egui::Event::Key {
+            key: egui::Key::N,
+            repeat: true,
+            ..
+        } => false,
+        _ => true,
+    });
+}
+
+fn note_shortcut_allowed(text_focused: bool, dialog_open: bool) -> bool {
+    !text_focused && !dialog_open
+}
+
+fn note_playhead(
+    episode: &Episode,
+    transport: Transport,
+    selected: Option<usize>,
+    audio_position: Duration,
+) -> Option<(usize, u64, u64)> {
+    let index = transport.turn().or(selected)?;
+    let turn = episode.turns.get(index)?;
+    let offset = if transport.turn().is_some() {
+        (audio_position.as_millis() as u64).min(turn.end_ms.saturating_sub(turn.start_ms))
+    } else {
+        0
+    };
+    Some((index, offset, turn.start_ms.saturating_add(offset)))
+}
 /// Auto-advance target: the next visible turn after `current` that has audio
 /// (a missing-audio turn cannot play, so it is skipped). `None` at the end of
 /// the visible list — playback stops there — or when `current` is not visible.
@@ -277,10 +349,16 @@ pub struct Browser {
     find: find_replace::FindReplace,
     table_cache: table::TextCache,
     jobs: jobs::Jobs,
+    notes: notes::NotesUi,
+    review_marks: Option<crate::review_marks::Store>,
+    review_run: Option<crate::review_marks::ReviewRun>,
+    review_undo: Option<ReviewUndo>,
+    notes_agents: Vec<(crate::agent_send::Agent, PathBuf)>,
     installer: installer::Installer,
     export_command: Option<Result<ExportCommand, String>>,
     live_task: Option<DawTask>,
     logic_task: Option<DawTask>,
+    final_cut_task: Option<DawTask>,
     daw_notice: Option<Result<String, String>>,
     episode: Option<Episode>,
     ai: crate::ai_sidebar::AiSidebar,
@@ -339,10 +417,22 @@ pub struct Browser {
     mix: phase_n::MixUi,
     /// Open discrepancy review once `--review` selection lands.
     pending_review: bool,
+    /// Capture aid: open the composer after `--select` resolves.
+    pending_note_composer: bool,
     /// Snapshot harness: fixture data only, no project tool, shell, or PATH lookup.
     pub(crate) harness: bool,
     /// Shot list for the episode currently open. Absent when the project names none.
     picture: picture::Source,
+    /// Watches the open episode's files; see `poll_live`.
+    live: Option<crate::live_refresh::Watch>,
+    live_next: Option<Instant>,
+    live_load: Option<LiveLoad>,
+    /// The open one-line human hearing check, if any.
+    human_heard: Option<crate::human_verdicts::Draft>,
+    /// Picture-only window mode. The viewport's prior fullscreen state is restored on exit.
+    picture_fullscreen: bool,
+    picture_was_fullscreen: bool,
+    picture_fullscreen_since: Option<Instant>,
     picture_for: Option<PathBuf>,
     /// Last still drawn in the inspector, keyed by path and mtime.
     picture_tex: Option<(PathBuf, SystemTime, egui::TextureHandle)>,
@@ -409,6 +499,9 @@ impl Browser {
         if cli.inspector_hidden {
             preferences.inspector_hidden = true;
         }
+        if cli.ai_sidebar {
+            preferences.show_ai = true;
+        }
         if let Some(mode) = cli.edit_mode {
             preferences.edit_mode = mode;
         }
@@ -452,6 +545,11 @@ impl Browser {
             pair_open: false,
             pair_endpoint: None,
             pending_review: cli.review.is_some(),
+            notes: notes::NotesUi::default(),
+            notes_agents: crate::agent_send::Agent::ALL
+                .into_iter()
+                .filter_map(|agent| crate::agent_send::locate(agent).map(|path| (agent, path)))
+                .collect(),
             ..Self::default()
         };
         if let Some(state) = cli.install_sheet.as_deref() {
@@ -505,6 +603,9 @@ impl Browser {
         self.editing.toolbar.picker = cli.clip_picker;
         self.editing.toolbar.select_first = cli.clip_picker;
         self.find.capture_query = cli.find.clone();
+        if cli.note_composer {
+            self.pending_note_composer = true;
+        }
         if let Some(replacement) = &cli.replace {
             self.find.replacement = replacement.clone();
             self.find.replace_open = true;
@@ -555,7 +656,7 @@ impl Browser {
             Box::new(crate::ai_sidebar::SttStub),
         );
         app.ai.expanded = cli.ai_sidebar;
-        app.ai.hidden = !cli.ai_sidebar;
+        app.preferences.show_ai = cli.ai_sidebar;
         if let Some(mode) = cli.review_mode {
             app.preferences.discrepancy_mode = mode;
         }
@@ -662,6 +763,122 @@ impl Browser {
             self.open(e.dir.clone(), ctx);
         }
     }
+
+    fn start_human_heard(&mut self, turn: usize, in_card: bool, ctx: &egui::Context) {
+        let Some(text) = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(turn))
+            .map(crate::human_verdicts::expected)
+        else {
+            return;
+        };
+        self.human_heard = Some(crate::human_verdicts::Draft {
+            turn,
+            text: text.to_owned(),
+            in_card,
+            focus: true,
+        });
+        self.select(turn);
+        ctx.request_repaint();
+    }
+
+    fn save_human_heard(&mut self) {
+        let Some(draft) = self.human_heard.take() else {
+            return;
+        };
+        let sounds_right = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(draft.turn))
+            .is_some_and(|item| {
+                crate::human_verdicts::same_words(
+                    crate::human_verdicts::expected(item),
+                    &draft.text,
+                )
+            });
+        let verdict = if sounds_right {
+            crate::human_verdicts::Verdict::SoundsRight
+        } else {
+            crate::human_verdicts::Verdict::AudioWrong
+        };
+        let heard = (!sounds_right).then(|| draft.text.trim().to_owned());
+        self.record_human_verdict(draft.turn, verdict, heard);
+    }
+
+    fn record_human_verdict(
+        &mut self,
+        turn: usize,
+        verdict: crate::human_verdicts::Verdict,
+        human_heard: Option<String>,
+    ) {
+        let Some(episode) = self.episode.as_ref() else {
+            return;
+        };
+        let Some(item) = episode.turns.get(turn) else {
+            return;
+        };
+        let project_dir = episode
+            .voices_path
+            .as_deref()
+            .and_then(crate::review::project_dir_from_voices)
+            .unwrap_or_else(|| episode.dir.clone());
+        let result = crate::human_verdicts::append(
+            &project_dir.join("human_verdicts.jsonl"),
+            &crate::human_verdicts::default_training_root(),
+            &episode.manifest.episode_id,
+            item,
+            verdict,
+            human_heard.clone(),
+        );
+        let record = match result {
+            Ok(record) => record,
+            Err(error) => {
+                self.audio_notice = Some(format!("Could not save human verdict: {error}"));
+                return;
+            }
+        };
+        let item = &mut self.episode.as_mut().unwrap().turns[turn];
+        if verdict == crate::human_verdicts::Verdict::Undo {
+            item.human_verdict = None;
+            item.verification = crate::human_verdicts::checker_state(item);
+        } else {
+            crate::human_verdicts::apply(
+                item,
+                Some(crate::human_verdicts::Applied {
+                    expected_text: record.expected_text,
+                    verdict,
+                    human_heard,
+                }),
+            );
+        }
+        if verdict == crate::human_verdicts::Verdict::SoundsRight {
+            self.jobs.selected.remove(&turn);
+        }
+        if self.episode.as_ref().unwrap().count(V::Failed) == 0 {
+            self.filters.failed_only = false;
+        }
+        self.table_cache = table::TextCache::default();
+    }
+
+    fn set_picture_fullscreen(&mut self, ctx: &egui::Context, enabled: bool) {
+        if self.picture_fullscreen == enabled {
+            return;
+        }
+        if enabled {
+            self.picture_was_fullscreen =
+                ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            self.picture_fullscreen_since = Some(Instant::now());
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(
+                self.picture_was_fullscreen,
+            ));
+            self.picture_fullscreen_since = None;
+        }
+        self.picture_fullscreen = enabled;
+        ctx.request_repaint();
+    }
     fn poll_load(&mut self, ctx: &egui::Context) {
         let Some(pending) = &self.pending else {
             return;
@@ -680,6 +897,126 @@ impl Browser {
             Err(error) => self.error = Some((path, error.to_string())),
         }
     }
+    fn live_stamp(episode: &Episode) -> crate::live_refresh::Stamp {
+        let verdicts = episode
+            .voices_path
+            .as_deref()
+            .and_then(crate::review::project_dir_from_voices)
+            .unwrap_or_else(|| episode.dir.clone())
+            .join("human_verdicts.jsonl");
+        crate::live_refresh::Stamp::take(&episode.dir, &verdicts, episode.script_path.as_deref())
+    }
+
+    /// Once a second, fold changes made on disk into the open window.
+    fn poll_live(&mut self, ctx: &egui::Context) {
+        if self.harness || self.capture.is_some() || self.pending.is_some() {
+            return;
+        }
+        if let Some(load) = &self.live_load {
+            match load.receiver.try_recv() {
+                Ok(result) => {
+                    let load = self.live_load.take().expect("live load");
+                    // A failed read is dropped; the next write raises it again.
+                    if let Ok(fresh) = result
+                        && !self.apply_live_results(fresh)
+                    {
+                        self.reload(ctx);
+                    }
+                    if let Some(watch) = self.live.as_mut() {
+                        watch.accept(load.stamp);
+                    }
+                    ctx.request_repaint();
+                }
+                Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(LIVE_TICK),
+                Err(mpsc::TryRecvError::Disconnected) => self.live_load = None,
+            }
+            return;
+        }
+        let now = Instant::now();
+        if self.live_next.is_some_and(|next| now < next) {
+            return;
+        }
+        self.live_next = Some(now + LIVE_TICK);
+        let Some(episode) = self.episode.as_ref() else {
+            return;
+        };
+        let stamp = Self::live_stamp(episode);
+        let dir = episode.dir.clone();
+        let Some((change, stamp)) = self.live.as_mut().and_then(|watch| watch.poll(stamp)) else {
+            return;
+        };
+        let unsaved = self.editing.draft.is_some();
+        if change.layout {
+            // A full reload stops audio, so it waits for a quiet moment.
+            if matches!(self.transport, Transport::Playing(_))
+                || unsaved
+                || self.editing.busy()
+                || self.jobs.busy()
+            {
+                return;
+            }
+            self.reload(ctx);
+            return;
+        }
+        if change.script {
+            if unsaved {
+                return;
+            }
+            self.editing.invalidate();
+        }
+        if !change.results {
+            if let Some(watch) = self.live.as_mut() {
+                watch.accept(stamp);
+            }
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let result = if dir.join("_jobs").is_dir() {
+                crate::new_episode::load_live(&dir)
+            } else {
+                Episode::load(&dir)
+            };
+            let _ = sender.send(result);
+            repaint.request_repaint();
+        });
+        self.live_load = Some(LiveLoad { receiver, stamp });
+    }
+
+    /// Take new check results without disturbing playback, selection or scroll.
+    /// False when the turns themselves differ and a full reload is needed.
+    fn apply_live_results(&mut self, fresh: Episode) -> bool {
+        let Some(current) = self.episode.as_mut() else {
+            return true;
+        };
+        if current.dir != fresh.dir {
+            return true;
+        }
+        if current.turns.len() != fresh.turns.len()
+            || current.turns.iter().zip(&fresh.turns).any(|(a, b)| a.id != b.id)
+        {
+            return false;
+        }
+        for (turn, new) in current.turns.iter_mut().zip(fresh.turns) {
+            turn.verify = new.verify;
+            turn.verification = new.verification;
+            turn.human_verdict = new.human_verdict;
+            turn.audio_hashes = new.audio_hashes;
+        }
+        current.stress_mtime = fresh.stress_mtime;
+        current.stress_ensemble = fresh.stress_ensemble;
+        current.read_along = fresh.read_along;
+        current.clip_transcripts = fresh.clip_transcripts;
+        current.script_in_sync = fresh.script_in_sync;
+        current.warnings = fresh.warnings;
+        if current.count(V::Failed) == 0 {
+            self.filters.failed_only = false;
+        }
+        self.table_cache = table::TextCache::default();
+        true
+    }
+
     fn accept_episode(&mut self, episode: Episode, ctx: &egui::Context) {
         self.export_command = None;
         self.daw_notice = None;
@@ -704,8 +1041,21 @@ impl Browser {
         self.selected = selected_id
             .and_then(|id| episode.turns.iter().position(|t| t.id == id))
             .or_else(|| previous_row.filter(|i| same && *i < episode.turns.len()));
+        let mut restored = None;
+        if !same
+            && self.selected.is_none()
+            && let Some(spot) = self.preferences.spots.get(&*episode.dir.to_string_lossy())
+        {
+            restored = episode
+                .turns
+                .iter()
+                .position(|turn| turn.id == spot.turn_id)
+                .or_else(|| Some(spot.turn).filter(|index| *index < episode.turns.len()));
+            self.selected = restored;
+        }
         if !same {
             self.jobs.regenerated.clear();
+            self.jobs.timing_follow_up = None;
             if self.episode.is_some() {
                 self.editing.k = phase_k::PhaseK::default();
             }
@@ -713,6 +1063,10 @@ impl Browser {
             self.timeline = TimelineView::initial(episode.total_ms);
         } else {
             self.timeline.zoom(1.0, episode.total_ms);
+        }
+        if let Some(turn) = restored.and_then(|index| episode.turns.get(index)) {
+            self.timeline
+                .reveal(turn.start_ms, turn.end_ms, episode.total_ms);
         }
         if episode.count(V::Failed) == 0 {
             self.filters.failed_only = false;
@@ -745,7 +1099,27 @@ impl Browser {
         self.editing.cancel();
         self.editing.invalidate();
         self.editing.manifest_len = Some(episode.turns.len());
+        self.live = Some(crate::live_refresh::Watch::new(Self::live_stamp(&episode)));
+        self.live_load = None;
         self.episode = Some(episode);
+        self.notes.open(&self.episode.as_ref().unwrap().dir);
+        let episode = self.episode.as_ref().unwrap();
+        self.review_marks = Some(
+            if self.harness && !episode.dir.join("review_marks.json").exists() {
+                crate::review_marks::Store::baseline(&episode.dir, &episode.manifest)
+            } else {
+                crate::review_marks::Store::open(&episode.dir, &episode.manifest)
+            },
+        );
+        self.review_run = None;
+        self.review_undo = None;
+        if !self.harness && self.persist {
+            // Load Phonon now so hold-N dictation is ready when it is needed.
+            self.notes.warm_dictation(
+                self.episode.as_ref().unwrap().project_root.as_deref(),
+                ctx,
+            );
+        }
         self.error = None;
         self.load_stage();
         self.jobs.selected.clear();
@@ -764,6 +1138,10 @@ impl Browser {
             match position {
                 Some(position) => {
                     self.select(position);
+                    if self.pending_note_composer {
+                        self.pending_note_composer = false;
+                        self.open_note_composer(ctx);
+                    }
                     if self.pending_review {
                         self.pending_review = false;
                         self.open_discrepancy_review();
@@ -775,6 +1153,155 @@ impl Browser {
                         "episode has no manifest turn {want} ({count} turns loaded)"
                     ));
                 }
+            }
+        }
+    }
+
+    fn open_note_composer(&mut self, ctx: &egui::Context) {
+        if let Transport::Playing(index) = self.transport {
+            if let Some(Ok(audio)) = self.audio.as_mut() {
+                audio.pause();
+            }
+            self.transport = Transport::Paused(index);
+        }
+        let Some(episode) = self.episode.as_ref() else {
+            return;
+        };
+        let Some((index, offset_ms, ms)) = note_playhead(
+            episode,
+            self.transport,
+            self.selected,
+            self.audio_position(),
+        ) else {
+            return;
+        };
+        let turn = &episode.turns[index];
+        let body = self
+            .editing
+            .body(index)
+            .filter(|body| !body.trim().is_empty());
+        let line = notes::excerpt(body.unwrap_or(&turn.first_words));
+        self.notes.begin(notes::Note {
+            id: notes::new_id(),
+            turn_id: turn.id.clone(),
+            turn: turn.index,
+            offset_ms,
+            ms,
+            speaker: episode.speakers[turn.speaker_idx].name.clone(),
+            line,
+            text: String::new(),
+            status: "open".into(),
+            created: notes::now_rfc3339(),
+            extra: serde_json::Map::new(),
+        });
+        self.notes
+            .warm_dictation(episode.project_root.as_deref(), ctx);
+    }
+
+    fn jump_to_note(&mut self, note: notes::Resolved) {
+        let Some(index) = note.turn_idx else { return };
+        if !self.select(index) {
+            return;
+        }
+        self.stop_audio();
+        let Some(turn) = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(index))
+        else {
+            return;
+        };
+        if turn.verification == V::MissingAudio || turn.wav_paths.is_empty() {
+            return;
+        }
+        let wavs = turn.wav_paths.clone();
+        let (segment, within, concatenated) = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.manifest.turns.get(index))
+            .map(|entry| crate::word_timings::playback_seek(entry, note.offset_ms))
+            .unwrap_or((0, note.offset_ms, note.offset_ms));
+        let fallback = Duration::from_millis(turn.end_ms.saturating_sub(turn.start_ms));
+        if let Some(Ok(audio)) = self.audio.as_mut() {
+            audio.set_fallback_duration(fallback);
+            match audio.prepare_paused_at(
+                index,
+                &wavs,
+                segment,
+                Duration::from_millis(within),
+                Duration::from_millis(concatenated),
+            ) {
+                Ok(()) => {
+                    self.transport = Transport::Paused(index);
+                    self.audio_notice = None;
+                }
+                Err(error) => self.audio_notice = Some(error),
+            }
+        }
+    }
+
+    fn seek_episode_time(&mut self, ms: u64) {
+        let Some((index, offset, wavs, fallback, seek)) =
+            self.episode.as_ref().and_then(|episode| {
+                let index = episode
+                    .turns
+                    .iter()
+                    .position(|turn| turn.start_ms <= ms && ms < turn.end_ms)
+                    .or_else(|| {
+                        episode
+                            .turns
+                            .iter()
+                            .enumerate()
+                            .min_by_key(|(_, turn)| turn.start_ms.abs_diff(ms))
+                            .map(|(index, _)| index)
+                    })?;
+                let turn = episode.turns.get(index)?;
+                if turn.wav_paths.is_empty() || turn.verification == V::MissingAudio {
+                    return None;
+                }
+                let offset = ms.saturating_sub(turn.start_ms);
+                let seek = episode
+                    .manifest
+                    .turns
+                    .get(index)
+                    .map(|entry| crate::word_timings::playback_seek(entry, offset))
+                    .unwrap_or((0, offset, offset));
+                Some((
+                    index,
+                    offset,
+                    turn.wav_paths.clone(),
+                    Duration::from_millis(turn.end_ms.saturating_sub(turn.start_ms)),
+                    seek,
+                ))
+            })
+        else {
+            return;
+        };
+        let _ = offset;
+        if !self.select(index) {
+            return;
+        }
+        let was_playing = matches!(self.transport, Transport::Playing(_));
+        self.stop_audio();
+        if let Some(Ok(audio)) = self.audio.as_mut() {
+            audio.set_fallback_duration(fallback);
+            match audio.prepare_paused_at(
+                index,
+                &wavs,
+                seek.0,
+                Duration::from_millis(seek.1),
+                Duration::from_millis(seek.2),
+            ) {
+                Ok(()) => {
+                    if was_playing {
+                        audio.resume();
+                        self.transport = Transport::Playing(index);
+                    } else {
+                        self.transport = Transport::Paused(index);
+                    }
+                    self.audio_notice = None;
+                }
+                Err(error) => self.audio_notice = Some(error),
             }
         }
     }
@@ -813,9 +1340,28 @@ impl Browser {
             }
         }
     }
-    fn select(&mut self, index: usize) {
-        if !self.editing.allow_selection(index, false) {
+    /// Keep the saved spot in step with the selected turn.
+    fn remember_spot(&mut self) {
+        let Some(episode) = &self.episode else { return };
+        let Some((index, turn)) = self
+            .selected
+            .and_then(|index| Some((index, episode.turns.get(index)?)))
+        else {
             return;
+        };
+        let key = episode.dir.to_string_lossy();
+        let spot = Spot {
+            turn_id: turn.id.clone(),
+            turn: index,
+        };
+        if self.preferences.spots.get(&*key) != Some(&spot) {
+            self.preferences.spots.insert(key.into_owned(), spot);
+        }
+    }
+
+    fn select(&mut self, index: usize) -> bool {
+        if !self.editing.allow_selection(index, false) {
+            return false;
         }
         let mut switch = false;
         if let Some(e) = &self.episode
@@ -842,6 +1388,7 @@ impl Browser {
                 self.stop_audio();
             }
         }
+        true
     }
     /// Space / the Play-Pause button.
     fn play_selected(&mut self) {
@@ -882,6 +1429,131 @@ impl Browser {
                 self.missing_audio_card = true;
             }
             SpaceAction::Nothing => {}
+        }
+    }
+
+    fn review_flags(&self) -> Vec<bool> {
+        let Some(episode) = &self.episode else {
+            return Vec::new();
+        };
+        let mut done = vec![false; episode.turns.len()];
+        if let Some(store) = &self.notes.store {
+            for note in store.resolved(episode) {
+                if note.note.status == "done"
+                    && let Some(turn) = note.turn_idx
+                    && let Some(value) = done.get_mut(turn)
+                {
+                    *value = true;
+                }
+            }
+        }
+        done.into_iter()
+            .enumerate()
+            .map(|(turn, has_done_note)| {
+                self.review_marks
+                    .as_ref()
+                    .is_some_and(|marks| marks.needs_review(turn, has_done_note))
+            })
+            .collect()
+    }
+
+    fn verify_turn(&mut self, turn: usize) -> bool {
+        let Some(turn_id) = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(turn))
+            .map(|turn| turn.id.clone())
+        else {
+            return false;
+        };
+        let note_ids = match self
+            .notes
+            .store
+            .as_mut()
+            .map(|store| store.verify_done_for_turn(&turn_id))
+            .transpose()
+        {
+            Ok(ids) => ids.unwrap_or_default(),
+            Err(error) => {
+                self.audio_notice = Some(error);
+                return false;
+            }
+        };
+        let result = self
+            .review_marks
+            .as_mut()
+            .ok_or_else(|| "No review state loaded".to_owned())
+            .and_then(|marks| marks.verify(turn));
+        if let Err(error) = result {
+            if let Some(store) = self.notes.store.as_mut() {
+                let _ = store.restore_verified(&note_ids);
+            }
+            self.audio_notice = Some(error);
+            return false;
+        }
+        self.review_undo = Some(ReviewUndo {
+            turn,
+            note_ids,
+            until: Instant::now() + Duration::from_secs(6),
+        });
+        true
+    }
+
+    fn undo_review(&mut self) {
+        let Some(undo) = self.review_undo.take() else {
+            return;
+        };
+        let marks = self
+            .review_marks
+            .as_mut()
+            .map(|marks| marks.undo(undo.turn))
+            .transpose();
+        let notes = self
+            .notes
+            .store
+            .as_mut()
+            .map(|store| store.restore_verified(&undo.note_ids))
+            .transpose();
+        if let Err(error) = marks.and(notes).map(|_| ()) {
+            self.audio_notice = Some(error);
+        }
+    }
+
+    fn start_review_run(&mut self, ctx: &egui::Context) {
+        let queue = crate::review_marks::queue(&self.review_flags());
+        let Some(run) = crate::review_marks::ReviewRun::new(queue) else {
+            return;
+        };
+        let turn = run.current().unwrap();
+        self.review_run = Some(run);
+        self.select(turn);
+        self.set_picture_fullscreen(ctx, true);
+        self.start_audio(turn);
+    }
+
+    fn leave_review_run(&mut self, ctx: &egui::Context) {
+        self.review_run = None;
+        self.stop_audio();
+        self.set_picture_fullscreen(ctx, false);
+    }
+
+    fn review_move(&mut self, delta: i8, play: bool) {
+        let turn = self.review_run.as_mut().and_then(|run| {
+            run.gap_until = None;
+            if delta < 0 {
+                run.previous()
+            } else if delta > 0 {
+                run.next()
+            } else {
+                run.current()
+            }
+        });
+        if let Some(turn) = turn {
+            self.stop_audio();
+            self.select(turn);
+            if play {
+                self.start_audio(turn);
+            }
         }
     }
     /// Start playback of turn `idx` (a playable turn) on the audio output.
@@ -930,6 +1602,16 @@ impl Browser {
     /// next visible turn with audio; otherwise (or at the list end) stop.
     fn on_playback_finished(&mut self, turn: usize) {
         self.stop_audio();
+        if self.review_run.is_some() {
+            let next = self.review_run.as_mut().and_then(|run| run.next());
+            if let Some(next) = next {
+                self.select(next);
+                if let Some(run) = self.review_run.as_mut() {
+                    run.begin_gap(Instant::now());
+                }
+            }
+            return;
+        }
         if !self.preferences.auto_advance {
             return;
         }
@@ -1097,6 +1779,20 @@ impl Browser {
     /// Device-error poll, natural-finish detection and the playing-only
     /// repaint cadence. Runs in `logic`, before any capture handling.
     fn poll_audio(&mut self, ctx: &egui::Context) {
+        let gap_ready = self
+            .review_run
+            .as_ref()
+            .and_then(|run| run.gap_until)
+            .is_some_and(|until| Instant::now() >= until);
+        if gap_ready {
+            let turn = self.review_run.as_mut().and_then(|run| {
+                run.gap_until = None;
+                run.current()
+            });
+            if let Some(turn) = turn {
+                self.start_audio(turn);
+            }
+        }
         let device_error = match self.audio.as_mut() {
             Some(Ok(audio)) => {
                 audio.sync_queue();
@@ -1161,6 +1857,8 @@ impl Browser {
         }
         if matches!(self.transport, Transport::Playing(_)) {
             ctx.request_repaint_after(REPLAY_TICK);
+        } else if let Some(until) = self.review_run.as_ref().and_then(|run| run.gap_until) {
+            ctx.request_repaint_after(until.saturating_duration_since(Instant::now()));
         }
     }
     fn capture_logic(&mut self, ctx: &egui::Context) {
@@ -1228,6 +1926,7 @@ impl Browser {
                         image.width(),
                         image.height()
                     );
+                    dictate::shutdown();
                     std::process::exit(0);
                 }
                 Err(message) => capture::fail(&message),
@@ -1288,6 +1987,10 @@ impl Browser {
         let repaint_pending = ctx.has_requested_repaint();
         if cap.phase == capture::Phase::Settling {
             cap.frames += 1;
+            // A view that re-targets its scroll each frame would never settle.
+            ctx.all_styles_mut(|style| {
+                style.scroll_animation = egui::style::ScrollAnimation::none();
+            });
             if repaint_pending {
                 cap.quiet_since = Instant::now();
             }
@@ -1356,6 +2059,19 @@ impl Browser {
             }
             return;
         }
+        // Hold-N dictation keeps running while the composer is open, so it comes
+        // before the early return below.
+        if self.notes.holding() {
+            let down = ctx.input(|i| i.key_down(egui::Key::N));
+            if down {
+                // A held key repeats; none of that may type "n" into the note.
+                ctx.input_mut(|i| drop_held_n(&mut i.events));
+            }
+            self.notes.hold_tick(down, ctx);
+        }
+        if self.notes.composer_open() {
+            return;
+        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
             self.show_new_episode(None);
         }
@@ -1363,6 +2079,9 @@ impl Browser {
         let dialog = self.phase.new_open
             || self.phase.pipeline_open
             || self.phase.quit_alert
+            || self.settings_open
+            || self.pair_open
+            || self.discrepancy_open
             || self.jobs.confirmation.is_some()
             || self.jobs.restore.is_some()
             || self.editing.pending_selection.is_some()
@@ -1411,6 +2130,120 @@ impl Browser {
         }
         if ctx.text_edit_focused() {
             return;
+        }
+        if self.review_run.is_some() {
+            let (verify, next, previous, pause, replay, note, escape) = ctx.input_mut(|input| {
+                (
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::V)
+                        || input.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::Space),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::R),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::N),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+                )
+            });
+            if escape {
+                self.leave_review_run(ctx);
+                return;
+            }
+            if verify {
+                let turn = self.review_run.as_ref().and_then(|run| run.current());
+                if let Some(turn) = turn
+                    && self.verify_turn(turn)
+                {
+                    let next = self.review_run.as_mut().and_then(|run| run.next());
+                    if let Some(next) = next {
+                        self.stop_audio();
+                        self.select(next);
+                        if let Some(run) = self.review_run.as_mut() {
+                            run.begin_gap(Instant::now());
+                        }
+                    } else {
+                        self.stop_audio();
+                        if let Some(run) = self.review_run.as_mut() {
+                            run.complete = true;
+                        }
+                    }
+                }
+            } else if next {
+                self.review_move(1, true);
+            } else if previous {
+                self.review_move(-1, true);
+            } else if pause {
+                self.play_selected();
+            } else if replay {
+                self.review_move(0, true);
+            } else if note {
+                self.open_note_composer(ctx);
+                self.notes.hold_begin();
+                ctx.input_mut(|input| drop_held_n(&mut input.events));
+            }
+            return;
+        }
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::V))
+            && let Some(turn) = self.selected
+            && self.review_flags().get(turn).copied().unwrap_or(false)
+        {
+            self.verify_turn(turn);
+        }
+        let (fullscreen, sounds_right, heard) = ctx.input_mut(|input| {
+            (
+                input.consume_key(egui::Modifiers::NONE, egui::Key::F),
+                input.consume_key(egui::Modifiers::NONE, egui::Key::G),
+                input.consume_key(egui::Modifiers::NONE, egui::Key::H),
+            )
+        });
+        if fullscreen
+            && self.selected.is_none()
+            && !self.picture_fullscreen
+            && self.episode.as_ref().is_some_and(|e| !e.turns.is_empty())
+        {
+            // Nothing selected yet: full screen the first turn's picture.
+            let start = self.transport.turn().unwrap_or(0);
+            self.select(start);
+        }
+        if fullscreen && (self.picture_fullscreen || self.selected.is_some()) {
+            self.set_picture_fullscreen(ctx, !self.picture_fullscreen);
+        }
+        if sounds_right
+            && let Some(turn) = self.selected
+            && self.episode.as_ref().is_some_and(|episode| {
+                episode.turns[turn].verification == V::Failed
+                    && !episode.turns[turn].wav_paths.is_empty()
+            })
+        {
+            self.record_human_verdict(turn, crate::human_verdicts::Verdict::SoundsRight, None);
+        }
+        if heard
+            && let Some(turn) = self.selected
+            && self
+                .episode
+                .as_ref()
+                .is_some_and(|episode| !episode.turns[turn].wav_paths.is_empty())
+        {
+            self.start_human_heard(turn, false, ctx);
+        }
+        let (toggle_notes, add_note) = ctx.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::SHIFT, egui::Key::N),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::N),
+            )
+        });
+        if toggle_notes {
+            self.preferences.inspector_hidden =
+                self.jobs.mode == Some(InspectorMode::Notes) && !self.preferences.inspector_hidden;
+            self.jobs.mode = Some(InspectorMode::Notes);
+        }
+        if add_note
+            && !self.notes.holding()
+            && note_shortcut_allowed(ctx.text_edit_focused(), dialog)
+        {
+            self.open_note_composer(ctx);
+            self.notes.hold_begin();
+            // This press's own "n" character is still in the frame's events.
+            ctx.input_mut(|i| drop_held_n(&mut i.events));
         }
         self.structure_shortcuts(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::J)) {
@@ -1470,9 +2303,17 @@ impl Browser {
         }
         if search {
             self.focus_search = true;
+            self.jobs.mode = Some(InspectorMode::SelectedTurn);
         }
         if escape {
-            if self.pair_open {
+            if self.notes.composer_open() && self.picture_fullscreen {
+                // The composer is on top of the full-screen picture; close it first.
+                self.notes.cancel_composer();
+            } else if self.human_heard.is_some() {
+                self.human_heard = None;
+            } else if self.picture_fullscreen {
+                self.set_picture_fullscreen(ctx, false);
+            } else if self.pair_open {
                 self.pair_open = false;
             } else if self.settings_open {
                 self.settings_open = false;
@@ -1518,88 +2359,25 @@ impl Browser {
         view::rule(ui, rect);
         let mut ui = ui.new_child(
             UiBuilder::new()
-                .max_rect(view::inset(rect, t::SPACE_20, 0.0))
+                .max_rect(view::inset(rect, t::SPACE_16, 0.0))
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        ui.spacing_mut().item_spacing.x = t::SPACE_22;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = t::SPACE_8;
-            ui.add(
-                egui::Image::new(t::icon("audio-lines-22-accent"))
-                    .fit_to_exact_size(egui::Vec2::splat(t::SPACE_22)),
-            );
-            ui.label(t::heading("scriptCast", t::BRAND));
-        });
-        let (divider, _) =
-            ui.allocate_exact_size(vec2(t::BORDER, t::BUTTON_HEIGHT), Sense::hover());
-        ui.painter().rect_filled(divider, 0, t::BORDER_DEFAULT);
+        ui.spacing_mut().item_spacing.x = t::SPACE_12;
+        ui.add(
+            egui::Image::new(t::icon("audio-lines-22-accent")).fit_to_exact_size(vec2(22.0, 22.0)),
+        );
+        ui.label(t::heading("scriptCast", t::BODY));
         let mut reload = false;
         let mut open = false;
-        // Lay out content-sized controls at the right, then give identity the remainder.
-        let remaining = ui.available_rect_before_wrap();
-        let mut actions = ui.new_child(
-            UiBuilder::new()
-                .id_salt("header_actions")
-                .max_rect(remaining)
-                .layout(Layout::right_to_left(Align::Center)),
-        );
-        actions.spacing_mut().item_spacing.x = t::SPACE_8;
-        actions.menu_button("Episode", |ui| {
-            if ui.button("Project Data…     ⌘;").clicked() {
-                self.open_project_data(ui.ctx());
-                ui.close();
-            }
-            if ui
-                .add_enabled(self.episode.is_some(), egui::Button::new("Finish Episode…"))
-                .clicked()
-            {
-                self.phase.pipeline_open = true;
-                ui.close();
-            }
-            if ui
-                .add_enabled(self.episode.is_some(), egui::Button::new("Find outliers"))
-                .on_disabled_hover_text("Open an episode first")
-                .clicked()
-            {
-                self.open_outliers();
-                ui.close();
-            }
-        });
-        actions.menu_button("File", |ui| {
-            if ui.button("Open Project…     ⌘⇧O").clicked() {
-                self.project.picker = true;
-                ui.close();
-            }
-            if ui.button("Project Data…     ⌘;").clicked() {
-                self.open_project_data(ui.ctx());
-                ui.close();
-            }
-            if ui.button("New Episode…     ⌘N").clicked() {
-                self.show_new_episode(None);
-                ui.close();
-            }
-            if ui.button("Pair iPad…").clicked() {
-                self.open_pair();
-                ui.close();
-            }
-        });
-
-        // This row is laid out right-to-left: Settings, Logic, Live, Reload, Open.
-        let settings =
-            t::icon_button(&mut actions, "settings-16-text", true).on_hover_text("Settings (⌘,)");
-        if settings.clicked() || self.jobs.configure {
-            self.settings_open = true;
-            self.jobs.configure = false;
-        }
-        if actions
-            .button("Pair")
-            .on_hover_text("QR code for the iPad or iPhone Duo")
-            .clicked()
-        {
-            self.open_pair();
-        }
-        // Show a placeholder while discovery runs, but never store it: the script
-        // loader waits for a real result in `export_command`.
+        let mut live = false;
+        let mut logic = false;
+        let mut final_cut = false;
+        let mut review_changes = false;
+        let review_count = self
+            .review_flags()
+            .into_iter()
+            .filter(|needs| *needs)
+            .count();
         let export = self
             .export_command
             .clone()
@@ -1609,93 +2387,189 @@ impl Browser {
         } else {
             daw::logic_disabled_reason(self.episode.as_ref(), &export)
         };
-        let source = match &export {
-            Ok(command) => command.description(),
-            Err(error) => error.clone(),
-        };
-        let logic_hint = if self.episode.as_ref().is_some_and(daw::fcpxml_is_fresh) {
-            format!("Open existing fresh FCPXML; no export needed.\n{source}")
+        let final_cut_reason = if self.final_cut_task.is_some() {
+            Some("Preparing for Final Cut Pro…".into())
         } else {
-            format!("Export FCPXML, then open in Logic.\n{source}")
+            daw::final_cut_disabled_reason(self.episode.as_ref(), &export)
         };
-        let logic_hint = logic_reason.as_ref().map_or(logic_hint.clone(), |reason| {
-            format!("{reason}\n{logic_hint}")
-        });
-        let logic = t::secondary_button(
-            &mut actions,
-            if self.logic_task.is_some() {
-                "Preparing for Logic…"
-            } else {
-                "Open in Logic"
-            },
-            None,
-            logic_reason.is_none(),
-        )
-        .on_disabled_hover_text(&logic_hint)
-        .clicked();
         let live_reason = if self.live_task.is_some() {
             Some("Opening in Live…".into())
         } else {
             daw::live_disabled_reason(self.episode.as_ref())
         };
-        let live_hint = live_reason.clone().unwrap_or_else(|| {
-            self.episode
-                .as_ref()
-                .and_then(daw::live_target)
-                .map_or_else(String::new, |p| format!("Open {} in Live", p.display()))
+        let remaining = ui.available_rect_before_wrap();
+        let mut actions = ui.new_child(
+            UiBuilder::new()
+                .id_salt("header_actions")
+                .max_rect(remaining)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        actions.spacing_mut().item_spacing.x = t::SPACE_18;
+        actions.style_mut().visuals.button_frame = false;
+        if t::icon_button(&mut actions, "settings-16-text", true)
+            .on_hover_text("Settings")
+            .clicked()
+            || self.jobs.configure
+        {
+            self.settings_open = true;
+            self.jobs.configure = false;
+        }
+        actions.menu_button("Episode", |ui| {
+            if ui.button("Open episode…").clicked() {
+                open = true;
+                ui.close();
+            }
+            if ui.button("Reload").clicked() {
+                reload = true;
+                ui.close();
+            }
+            if ui.button("Open Project…").clicked() {
+                self.project.picker = true;
+                ui.close();
+            }
+            if ui.button("New Episode…").clicked() {
+                self.show_new_episode(None);
+                ui.close();
+            }
+            if ui.button("Project Data…").clicked() {
+                self.open_project_data(ui.ctx());
+                ui.close();
+            }
+            if ui.button("Finish Episode…").clicked() {
+                self.phase.pipeline_open = true;
+                ui.close();
+            }
+            if ui.button("Find outliers").clicked() {
+                self.open_outliers();
+                ui.close();
+            }
+            if ui
+                .add_enabled(
+                    review_count > 0,
+                    egui::Button::new(format!("Review changes ({review_count})")),
+                )
+                .on_disabled_hover_text("No turns need review")
+                .clicked()
+            {
+                review_changes = true;
+                ui.close();
+            }
+            ui.separator();
+            if ui
+                .add_enabled(live_reason.is_none(), egui::Button::new("Open in Live"))
+                .on_disabled_hover_text(live_reason.as_deref().unwrap_or(""))
+                .clicked()
+            {
+                live = true;
+                ui.close();
+            }
+            if ui
+                .add_enabled(logic_reason.is_none(), egui::Button::new("Open in Logic"))
+                .on_disabled_hover_text(logic_reason.as_deref().unwrap_or(""))
+                .clicked()
+            {
+                logic = true;
+                ui.close();
+            }
+            if ui
+                .add_enabled(
+                    final_cut_reason.is_none(),
+                    egui::Button::new("Open in Final Cut Pro"),
+                )
+                .on_disabled_hover_text(final_cut_reason.as_deref().unwrap_or(""))
+                .on_hover_text("Audio lanes and the video runs, as an FCPXML timeline")
+                .clicked()
+            {
+                final_cut = true;
+                ui.close();
+            }
+            if ui.button("Pair iPad…").clicked() {
+                self.open_pair();
+                ui.close();
+            }
+            if self.preferences.show_ai {
+                ui.checkbox(&mut self.ai.expanded, "AI sidebar");
+            }
+            ui.checkbox(
+                &mut self.preferences.inspector_hidden,
+                "Hide selected-turn column",
+            );
+            editing::mode_toggle(ui, &mut self.preferences.edit_mode);
         });
-        let live = t::secondary_button(&mut actions, "Open in Live", None, live_reason.is_none())
-            .on_disabled_hover_text(&live_hint)
+        if rect.width() >= 1200.0 {
+            if actions.button("Pair").clicked() {
+                self.open_pair();
+            }
+            logic |= actions
+                .add_enabled(logic_reason.is_none(), egui::Button::new("Logic"))
+                .clicked();
+            final_cut |= actions
+                .add_enabled(final_cut_reason.is_none(), egui::Button::new("Final Cut"))
+                .on_disabled_hover_text(final_cut_reason.as_deref().unwrap_or(""))
+                .on_hover_text("Open the audio lanes and video runs in Final Cut Pro")
+                .clicked();
+            live |= actions
+                .add_enabled(live_reason.is_none(), egui::Button::new("Live"))
+                .clicked();
+        }
+        reload |= actions
+            .add_enabled(self.pending.is_none(), egui::Button::new("Reload"))
             .clicked();
-        reload |= t::secondary_button(
-            &mut actions,
-            "Reload",
-            Some("rotate-cw-16-text"),
-            self.episode.is_some() && self.pending.is_none(),
-        )
-        .clicked();
-        open |=
-            t::secondary_button(&mut actions, "Open", Some("folder-open-16-text"), true).clicked();
+        review_changes |= actions
+            .add_enabled(
+                review_count > 0,
+                egui::Button::new(format!("Review changes {review_count}")),
+            )
+            .on_disabled_hover_text("No turns need review")
+            .clicked();
+        if self
+            .review_undo
+            .as_ref()
+            .is_some_and(|undo| Instant::now() < undo.until)
+            && actions.button("Undo verify").clicked()
+        {
+            self.undo_review();
+        }
+        open |= actions.button("Open").clicked();
+        if self.preferences.show_ai && actions.button("AI").clicked() {
+            self.ai.expanded = !self.ai.expanded;
+        }
+        if review_changes {
+            self.start_review_run(ui.ctx());
+        }
         let identity = Rect::from_min_max(
             remaining.min,
-            pos2(actions.min_rect().left() - t::SPACE_22, remaining.bottom()),
+            pos2(
+                (actions.min_rect().left() - 12.0).max(remaining.left()),
+                remaining.bottom(),
+            ),
         );
-        let (name, metadata, warnings) = if let Some(e) = &self.episode {
-            (
-                e.manifest.episode_id.as_str(),
-                format!(
-                    "{} / {} kHz / {} turns / {} speakers / Rendered {}",
-                    e.manifest.engine,
-                    e.manifest.sample_rate as f64 / 1000.0,
-                    e.turns.len(),
-                    e.speakers.len(),
-                    e.rendered_at.as_deref().map_or_else(
-                        || "unknown".to_string(),
-                        |iso| rendered_when(iso).into_owned(),
-                    )
-                ),
-                e.warnings.join("\n"),
-            )
-        } else {
-            (
-                "No episode open",
-                "Open a rendered episode directory to begin".into(),
-                String::new(),
-            )
-        };
-        let title = Rect::from_min_max(
-            pos2(identity.left(), identity.center().y - t::SPACE_22),
-            pos2(identity.right(), identity.center().y + t::SPACE_5),
-        );
-        let meta = Rect::from_min_max(
-            pos2(identity.left(), title.bottom()),
-            pos2(identity.right(), identity.center().y + t::SPACE_22),
-        );
-        view::line(&ui, title, name, t::bold(t::EPISODE_NAME), t::TEXT_PRIMARY);
-        view::line(&ui, meta, &metadata, t::font(t::SECONDARY), t::TEXT_MUTED);
-        if !warnings.is_empty() {
+        if let Some(e) = &self.episode {
+            let name_width = (t::text_width(&ui, &e.manifest.episode_id, t::bold(t::BODY)) + 20.0)
+                .min(identity.width());
+            let title = Rect::from_min_size(identity.min, vec2(name_width, identity.height()));
+            view::line(
+                &ui,
+                title,
+                &e.manifest.episode_id,
+                t::bold(t::BODY),
+                t::text_primary(),
+            );
+            let metadata = format!(
+                "{} turns · {} · {} kHz · {}",
+                e.turns.len(),
+                view::time(e.turns.last().map_or(0, |turn| turn.end_ms)),
+                e.manifest.sample_rate as f64 / 1000.0,
+                e.manifest.engine
+            );
+            let meta = Rect::from_min_max(title.right_top(), identity.max);
+            view::line(&ui, meta, &metadata, t::mono(t::CAPTION), t::text_muted());
             ui.interact(identity, ui.id().with("metadata"), Sense::hover())
-                .on_hover_text(format!("Warnings:\n{warnings}"));
+                .on_hover_text(format!(
+                    "{metadata}\nRendered {}\n{}",
+                    rendered_when(e.rendered_at.as_deref().unwrap_or("unknown")),
+                    e.warnings.join("\n")
+                ));
         }
         let ctx = ui.ctx().clone();
         if live && let Some(path) = self.episode.as_ref().and_then(daw::live_target) {
@@ -1712,6 +2586,20 @@ impl Browser {
                 episode,
                 export,
                 daw::logic_command,
+                ctx.clone(),
+            ));
+        }
+        if final_cut && let Some(episode) = &self.episode {
+            self.daw_notice = Some(Ok(format!(
+                "Writing {} (audio and video)…",
+                daw::filename(&daw::final_cut_path(episode))
+            )));
+            self.final_cut_task = Some(DawTask::final_cut(
+                episode,
+                self.export_command
+                    .clone()
+                    .unwrap_or_else(|| Err("Resolving CLI commands…".into())),
+                daw::final_cut_command,
                 ctx.clone(),
             ));
         }
@@ -1739,14 +2627,14 @@ impl Browser {
             pos2(left.right() + t::EMPTY_GAP, top),
             vec2(t::BORDER, height),
         );
-        ui.painter().rect_filled(divider, 0, t::BORDER_DEFAULT);
+        ui.painter().rect_filled(divider, 0, t::border_default());
         let right = Rect::from_min_size(
             pos2(divider.right() + t::EMPTY_GAP, top),
             vec2(t::EMPTY_RIGHT, height),
         );
         let mut open = false;
         let mut new = false;
-        let mut left_ui = view::region(ui, "empty_guidance", left, t::BG_WINDOW);
+        let mut left_ui = view::region(ui, "empty_guidance", left, t::bg_window());
         if left_height > height {
             egui::ScrollArea::vertical()
                 .id_salt("empty_guidance_scroll")
@@ -1759,7 +2647,7 @@ impl Browser {
             self.show_new_episode(None);
         }
         let mut path = None;
-        let mut right_ui = view::region(ui, "recent_episodes", right, t::BG_WINDOW);
+        let mut right_ui = view::region(ui, "recent_episodes", right, t::bg_window());
         if right_height > height {
             egui::ScrollArea::vertical()
                 .id_salt("recent_scroll")
@@ -1814,7 +2702,7 @@ impl Browser {
             ui.label(t::heading("Recent episodes", t::TEXT_13));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .link(t::text("Open directory ↗", t::SECONDARY, t::TEXT_SUBTLE))
+                    .link(t::text("Open directory ↗", t::SECONDARY, t::text_subtle()))
                     .clicked()
                 {
                     open = true;
@@ -1823,7 +2711,7 @@ impl Browser {
         });
         ui.add_space(t::SPACE_12);
         if self.preferences.recent.is_empty() {
-            ui.label(t::text("No recent episodes yet.", t::BODY, t::TEXT_MUTED));
+            ui.label(t::text("No recent episodes yet.", t::BODY, t::text_muted()));
         }
         for recent in &self.preferences.recent {
             let (row, response) = ui.allocate_exact_size(
@@ -1833,7 +2721,13 @@ impl Browser {
             let title = Rect::from_min_size(row.min, vec2(row.width(), t::SPACE_22));
             let meta = title.translate(vec2(0.0, t::SPACE_22 + t::SPACE_5));
             let path_rect = meta.translate(vec2(0.0, t::SPACE_22));
-            view::line(ui, title, &recent.id, t::font(t::TEXT_14), t::TEXT_PRIMARY);
+            view::line(
+                ui,
+                title,
+                &recent.id,
+                t::font(t::TEXT_14),
+                t::text_primary(),
+            );
             view::line(
                 ui,
                 meta,
@@ -1844,14 +2738,14 @@ impl Browser {
                     view::duration(recent.total_ms)
                 ),
                 t::font(t::BODY),
-                t::TEXT_MUTED,
+                t::text_muted(),
             );
             view::line(
                 ui,
                 path_rect,
                 &recent.path.display().to_string(),
                 t::mono(t::CAPTION),
-                t::TEXT_SUBTLE,
+                t::text_subtle(),
             );
             view::rule(ui, row);
             if response
@@ -1862,14 +2756,14 @@ impl Browser {
             }
         }
         ui.add_space(t::SPACE_16);
-        ui.label(t::text(LOCAL_FILES_NOTE, t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text(LOCAL_FILES_NOTE, t::CAPTION, t::text_muted()));
         (open, path)
     }
     fn playback(&mut self, ui: &mut Ui) {
         let rect = ui.max_rect();
         ui.painter().line_segment(
             [rect.left_top(), rect.right_top()],
-            egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+            egui::Stroke::new(t::BORDER, t::border_default()),
         );
         self.refresh_selected_media();
         let audio_ok = matches!(&self.audio, Some(Ok(_)));
@@ -1885,20 +2779,12 @@ impl Browser {
             let turn = e.turns.get(i)?;
             Some((turn.index, e.speakers[turn.speaker_idx].name.clone()))
         });
-        let (position_ms, duration_ms) = match self.transport {
+        let position_ms = match self.transport {
             Transport::Playing(_) | Transport::Paused(_) => {
                 let audio = self.audio.as_ref().and_then(|r| r.as_ref().ok());
-                let position = audio.map_or(0, |a| a.position().as_millis() as u64);
-                let duration = audio
-                    .map(|a| a.duration())
-                    .filter(|d| !d.is_zero())
-                    .or_else(|| self.selected_media.as_ref().and_then(|(_, m)| m.duration));
-                (position, duration)
+                audio.map_or(0, |a| a.position().as_millis() as u64)
             }
-            Transport::Idle => (
-                0,
-                self.selected_media.as_ref().and_then(|(_, m)| m.duration),
-            ),
+            Transport::Idle => 0,
         };
         let mut bar = ui.new_child(
             UiBuilder::new()
@@ -1908,6 +2794,9 @@ impl Browser {
         bar.spacing_mut().item_spacing.x = t::SPACE_18;
         let mut play_clicked = false;
         let mut stop_clicked = false;
+        let mut previous_clicked = false;
+        let mut next_clicked = false;
+        let note_clicked;
         let mut chosen_device: Option<String> = None;
         bar.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = t::SPACE_7;
@@ -1917,10 +2806,22 @@ impl Browser {
             } else {
                 ("Play", "play-16-on-accent")
             };
+            previous_clicked =
+                t::secondary_button(ui, "", Some("skip-back-16-text"), self.selected.is_some())
+                    .on_hover_text("Previous turn")
+                    .clicked();
             play_clicked = t::primary_button(ui, label, Some(icon), live).clicked();
             stop_clicked =
                 t::secondary_button(ui, "Stop", Some("square-16-text"), playing_turn.is_some())
                     .clicked();
+            next_clicked = t::secondary_button(
+                ui,
+                "",
+                Some("skip-forward-16-text"),
+                self.selected.is_some(),
+            )
+            .on_hover_text("Next turn")
+            .clicked();
         });
         let (label, position) = match &shown {
             Some((index, name)) => (
@@ -1932,29 +2833,35 @@ impl Browser {
                         ""
                     }
                 ),
-                format!(
-                    "{} / {}",
-                    view::time(position_ms),
-                    duration_ms.map_or("—".into(), |d| view::time(d.as_millis() as u64))
-                ),
+                self.episode.as_ref().map_or_else(String::new, |episode| {
+                    let start = playing_turn
+                        .or(self.selected)
+                        .and_then(|i| episode.turns.get(i))
+                        .map_or(0, |turn| turn.start_ms);
+                    format!(
+                        "{} / {}",
+                        view::time(start + position_ms),
+                        view::duration(episode.total_ms)
+                    )
+                }),
             ),
             None => ("Select a turn to audition".into(), "00:00.000 / —".into()),
         };
         let current_width = t::PLAYBACK_CURRENT_AUDIO_WIDTH
             .max(t::text_width(&bar, label.as_str(), t::font(t::BODY)))
-            .max(t::text_width(&bar, position.as_str(), t::mono(t::NUMERIC)));
+            .max(t::text_width(&bar, position.as_str(), t::mono(t::TEXT_18)));
         let (current, _) = bar.allocate_exact_size(
             vec2(current_width, t::BUTTON_HEIGHT + t::SPACE_12),
             Sense::hover(),
         );
         let top = Rect::from_min_size(current.min, vec2(current.width(), current.height() / 2.0));
-        view::line(&bar, top, &label, t::font(t::BODY), t::TEXT_PRIMARY);
+        view::line(&bar, top, &label, t::font(t::BODY), t::text_primary());
         view::line(
             &bar,
             top.translate(vec2(0.0, top.height())),
             &position,
-            t::mono(t::NUMERIC),
-            t::TEXT_MUTED,
+            t::mono(t::TEXT_18),
+            t::text_primary(),
         );
         let remaining = bar.available_rect_before_wrap();
         let mut options = bar.new_child(
@@ -1962,21 +2869,56 @@ impl Browser {
                 .max_rect(remaining)
                 .layout(Layout::right_to_left(Align::Center)),
         );
-        options.spacing_mut().item_spacing.x = t::SPACE_18;
+        options.spacing_mut().item_spacing.x = t::SPACE_12;
+        note_clicked = options
+            .add_enabled(
+                self.selected.is_some(),
+                egui::Button::new(
+                    egui::RichText::new("Note at playhead  N")
+                        .font(t::bold(t::BODY))
+                        .color(t::bg_window()),
+                )
+                .fill(t::note())
+                .min_size(vec2(0.0, t::BUTTON_HEIGHT)),
+            )
+            .clicked();
+        if t::secondary_button(&mut options, "Fit", None, self.episode.is_some()).clicked() {
+            if let Some(episode) = &self.episode {
+                self.timeline.fit(episode.total_ms);
+            }
+        }
+        if t::secondary_button(&mut options, "+", None, self.episode.is_some()).clicked() {
+            if let Some(episode) = &self.episode {
+                self.timeline.zoom(1.5, episode.total_ms);
+            }
+        }
+        if t::secondary_button(&mut options, "−", None, self.episode.is_some()).clicked() {
+            if let Some(episode) = &self.episode {
+                self.timeline.zoom(1.0 / 1.5, episode.total_ms);
+            }
+        }
         // The output device menu stays enabled even when the rest of the bar
-        // is disabled, so a lost device can be recovered from here too.
+        // is disabled, so a lost device can be recovered from here too. On a
+        // narrow bar both audio settings share one menu so nothing overlaps.
         let current_device = match &self.audio {
             Some(Ok(audio)) => audio.device_name().to_string(),
             Some(Err(_)) | None => "No output".to_string(),
         };
-        let combo = egui::ComboBox::from_id_salt("output_device")
-            .selected_text(t::text(current_device.clone(), t::SECONDARY, t::TEXT_MUTED))
-            .show_ui(&mut options, |ui| {
+        let mut auto = self.preferences.auto_advance;
+        let auto_label = || {
+            egui::RichText::new("Auto-advance")
+                .font(t::font(t::BODY))
+                .color(t::text_muted())
+        };
+        if remaining.width() < t::PLAYBACK_OPTIONS_FULL_WIDTH {
+            let menu = options.menu_button(t::text("Audio", t::BODY, t::text_muted()), |ui| {
+                ui.add_enabled(live, egui::Checkbox::new(&mut auto, auto_label()));
+                ui.separator();
                 if self.device_list.is_empty() {
                     ui.label(t::text(
                         "No output devices found",
                         t::SECONDARY,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                 }
                 for name in &self.device_list {
@@ -1985,138 +2927,48 @@ impl Browser {
                     }
                 }
             });
-
-        let response = combo.response;
-
-        if response.clicked() {
-            self.device_list = AudioOut::outputs();
-        }
-        options.add_enabled_ui(live, |ui| {
-            ui.label(t::text("Space  Play / pause", t::SECONDARY, t::TEXT_SUBTLE));
-            let mut auto = self.preferences.auto_advance;
-            if ui
-                .checkbox(
-                    &mut auto,
-                    egui::RichText::new("Auto-advance")
-                        .font(t::font(t::BODY))
-                        .color(t::TEXT_MUTED),
-                )
-                .changed()
-            {
-                self.preferences.auto_advance = auto;
+            if menu.response.clicked() {
+                self.device_list = AudioOut::outputs();
             }
-        });
-        let clip_note = playing_turn.or(self.selected).is_some_and(|i| {
-            let body = self.editing.body(i).or_else(|| {
-                self.episode
-                    .as_ref()
-                    .map(|e| e.turns[i].first_words.as_str())
-            });
-            body.is_some_and(|b| crate::script::clip_id(b).is_some())
-        });
-        if clip_note {
-            // Two short lines instead of one long one: the waveform keeps its width.
-            let width = ["Original recording", "Not synthesized"]
-                .iter()
-                .map(|line| t::text_width(&options, *line, t::font(t::SECONDARY)))
-                .fold(0.0, f32::max);
-            let size = vec2(width, t::WAVE_VIEWPORT_HEIGHT);
-            options.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-                ui.set_max_width(width);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(t::text("Original recording", t::SECONDARY, t::TEXT_MUTED));
-                ui.label(t::text("Not synthesized", t::SECONDARY, t::TEXT_MUTED));
-            });
-        }
-        let track = Rect::from_min_max(
-            pos2(
-                remaining.left(),
-                remaining.center().y - t::WAVE_VIEWPORT_HEIGHT / 2.0,
-            ),
-            pos2(
-                (options.min_rect().left() - t::SPACE_18).max(remaining.left()),
-                remaining.center().y + t::WAVE_VIEWPORT_HEIGHT / 2.0,
-            ),
-        );
-        bar.painter().rect(
-            track,
-            t::RADIUS_WAVE_VIEWPORT,
-            t::BG_SURFACE,
-            egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT),
-            StrokeKind::Inside,
-        );
-        let centre_x = track.center().x;
-        let pos_sec = position_ms as f32 / 1000.0;
-        let turn_idx = playing_turn.or(self.selected);
-        let envelope = turn_idx.and_then(|i| self.waveforms.as_ref().and_then(|w| w.get(i)));
-        let mut seek_to = None;
-        if let Some(env) = envelope {
-            let dur_sec = duration_ms.map(|d| d.as_secs_f32()).unwrap_or(0.0);
-            let bar_space = t::WAVE_BAR + t::WAVE_GAP;
-            let n = (track.width() / bar_space) as usize;
-            let max_h = track.height() * t::WAVE_VIEWPORT_FILL;
-            let painter = bar.painter().with_clip_rect(track);
-            if n > 0 && dur_sec > 0.0 && track.width() > 0.0 {
-                let bar_secs = t::WAVE_VIEWPORT_SECONDS / n as f32;
-                let columns = wave_strip(&bar, turn_idx.unwrap_or(0), env, dur_sec, bar_secs);
-                let window_start = pos_sec - t::WAVE_VIEWPORT_SECONDS / 2.0;
-                let origin = window_start / bar_secs;
-                let first = origin.floor().max(0.0) as usize;
-                let last = columns
-                    .len()
-                    .min((origin + n as f32).ceil().max(0.0) as usize);
-                if first < last {
-                    let x0 = track.left() + (first as f32 - origin) * bar_space;
-                    let centre = centre_x;
-                    let fade = t::WAVE_FADE.min(track.width() / 2.0);
-                    waveform::paint_columns(
-                        &painter,
-                        &columns[first..last],
-                        x0,
-                        bar_space,
-                        t::WAVE_BAR,
-                        track.center().y,
-                        max_h,
-                        t::WAVE_MIN,
-                        bar.pixels_per_point(),
-                        |mid_x| {
-                            let color = if mid_x < centre {
-                                t::accent()
-                            } else {
-                                t::TEXT_MUTED
-                            };
-                            // Fade the bar itself. A transparent overlay is black
-                            // in this renderer, and that darkens the bars as they move.
-                            let dist = (mid_x - track.left()).min(track.right() - mid_x);
-                            let alpha = if fade <= 0.0 {
-                                1.0
-                            } else {
-                                (dist / fade).clamp(0.0, 1.0)
-                            };
-                            color.gamma_multiply(alpha)
-                        },
-                    );
-                }
+        } else {
+            let combo = egui::ComboBox::from_id_salt("output_device")
+                .selected_text(t::text(
+                    current_device.clone(),
+                    t::SECONDARY,
+                    t::text_muted(),
+                ))
+                .show_ui(&mut options, |ui| {
+                    if self.device_list.is_empty() {
+                        ui.label(t::text(
+                            "No output devices found",
+                            t::SECONDARY,
+                            t::text_muted(),
+                        ));
+                    }
+                    for name in &self.device_list {
+                        if ui.selectable_label(*name == current_device, name).clicked() {
+                            chosen_device = Some(name.clone());
+                        }
+                    }
+                });
+            if combo.response.clicked() {
+                self.device_list = AudioOut::outputs();
             }
-            let playhead = Rect::from_center_size(
-                pos2(centre_x, track.center().y),
-                vec2(t::WAVE_PLAYHEAD, track.height()),
-            );
-            painter.rect_filled(playhead, 0.0, t::TEXT_PRIMARY);
+            options.add_enabled(live, egui::Checkbox::new(&mut auto, auto_label()));
         }
-        let response = bar.interact(
-            track,
-            bar.id().with("wave_viewport"),
-            Sense::click_and_drag(),
-        );
-        if (response.clicked() || response.dragged())
-            && let Some(pointer) = response.interact_pointer_pos()
-            && track.width() > 0.0
-            && let Some(duration) = duration_ms.filter(|d| !d.is_zero())
+        self.preferences.auto_advance = auto;
+        let _ = remaining;
+        if previous_clicked
+            && let Some(selected) = self.selected
+            && selected > 0
         {
-            let delta_sec = (pointer.x - centre_x) / track.width() * t::WAVE_VIEWPORT_SECONDS;
-            let new_sec = (pos_sec + delta_sec).clamp(0.0, duration.as_secs_f32());
-            seek_to = Some(Duration::from_secs_f32(new_sec));
+            self.select(selected - 1);
+        }
+        if next_clicked
+            && let (Some(selected), Some(episode)) = (self.selected, self.episode.as_ref())
+            && selected + 1 < episode.turns.len()
+        {
+            self.select(selected + 1);
         }
         if play_clicked {
             self.play_selected();
@@ -2124,26 +2976,11 @@ impl Browser {
         if stop_clicked {
             self.stop_audio();
         }
+        if note_clicked {
+            self.open_note_composer(ui.ctx());
+        }
         if let Some(name) = chosen_device {
             self.choose_device(name);
-        }
-        if let Some(pos) = seek_to {
-            match self.transport {
-                Transport::Playing(_) | Transport::Paused(_) => {
-                    if let Some(Ok(audio)) = self.audio.as_mut() {
-                        audio.seek(pos);
-                    }
-                }
-                Transport::Idle if live => {
-                    self.play_selected();
-                    if matches!(self.transport, Transport::Playing(_))
-                        && let Some(Ok(audio)) = self.audio.as_mut()
-                    {
-                        audio.seek(pos);
-                    }
-                }
-                Transport::Idle => {}
-            }
         }
     }
     fn status(&mut self, ui: &mut Ui) {
@@ -2240,7 +3077,7 @@ impl Browser {
                 .add(egui::Button::new(t::text(
                     "Dismiss",
                     t::CAPTION,
-                    t::TEXT_PRIMARY,
+                    t::text_primary(),
                 )))
                 .clicked()
             {
@@ -2250,7 +3087,7 @@ impl Browser {
                 .add(egui::Button::new(t::text(
                     "Show log",
                     t::CAPTION,
-                    t::TEXT_PRIMARY,
+                    t::text_primary(),
                 )))
                 .clicked()
                 && let Some(failure) = self.jobs.failure.as_mut()
@@ -2263,7 +3100,7 @@ impl Browser {
                 .add(egui::Button::new(t::text(
                     "Dismiss",
                     t::CAPTION,
-                    t::TEXT_PRIMARY,
+                    t::text_primary(),
                 )))
                 .clicked()
             {
@@ -2273,7 +3110,7 @@ impl Browser {
                 .add(egui::Button::new(t::text(
                     "Undo",
                     t::CAPTION,
-                    t::TEXT_PRIMARY,
+                    t::text_primary(),
                 )))
                 .clicked()
                 && let Some((_, checkpoint)) = self.retime_banner.take()
@@ -2285,7 +3122,7 @@ impl Browser {
             row.spacing_mut().interact_size.y = t::STATUS_BAR_HEIGHT - t::SPACE_8;
             if row
                 .add(
-                    egui::Button::new(t::text("Cancel", t::CAPTION, t::TEXT_PRIMARY))
+                    egui::Button::new(t::text("Cancel", t::CAPTION, t::text_primary()))
                         .min_size(egui::vec2(64.0, t::STATUS_BAR_HEIGHT - t::SPACE_8)),
                 )
                 .clicked()
@@ -2298,16 +3135,16 @@ impl Browser {
         } else {
             "Local workspace"
         };
-        row.label(t::text(right, t::CAPTION, t::TEXT_SUBTLE));
+        row.label(t::text(right, t::CAPTION, t::text_subtle()));
         let left = Rect::from_min_max(
             rect.min,
             pos2(row.min_rect().left() - t::SPACE_20, rect.bottom()),
         );
         let color =
             if failure_message.is_some() || self.daw_notice.as_ref().is_some_and(Result::is_err) {
-                t::STATUS_FAILED
+                t::status_failed()
             } else {
-                t::TEXT_MUTED
+                t::text_muted()
             };
         view::line(
             ui,
@@ -2321,14 +3158,18 @@ impl Browser {
                 pos2(full.left(), full.bottom() - bar_h),
                 full.right_bottom(),
             );
-            ui.painter().rect_filled(bar, 0.0, t::BG_CONTROL);
+            ui.painter().rect_filled(bar, 0.0, t::bg_control());
             let mut filled = bar;
             filled.max.x = bar.left() + bar.width() * fraction;
             ui.painter().rect_filled(filled, 0.0, t::accent());
         }
     }
     fn poll_daw(&mut self) {
-        for task in [&mut self.live_task, &mut self.logic_task] {
+        for task in [
+            &mut self.live_task,
+            &mut self.logic_task,
+            &mut self.final_cut_task,
+        ] {
             while let Some(pending) = task.as_ref() {
                 match pending.receiver.try_recv() {
                     Ok(DawEvent::Progress(message)) => self.daw_notice = Some(Ok(message)),
@@ -2402,8 +3243,8 @@ impl Browser {
             .fixed_size(vec2(t::STATE_CARD_WIDTH, 0.0))
             .frame(
                 egui::Frame::new()
-                    .fill(t::BG_SURFACE)
-                    .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                    .fill(t::bg_surface())
+                    .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                     .corner_radius(t::RADIUS_CARD as u8)
                     .inner_margin(t::SPACE_16),
             )
@@ -2414,12 +3255,12 @@ impl Browser {
                     state_heading(ui, "loader-circle-22-accent", title);
                     ui.label(t::text(
                         "Reading turn metadata, audio paths and verification results.",
-                        t::TEXT_13, t::TEXT_MUTED,
+                        t::TEXT_13, t::text_muted(),
                     ));
                     let (bar, _) = ui.allocate_exact_size(
                         vec2(ui.available_width(), t::PROGRESS_HEIGHT), Sense::hover(),
                     );
-                    ui.painter().rect_filled(bar, 0, t::BG_CONTROL);
+                    ui.painter().rect_filled(bar, 0, t::bg_control());
                     let phase = (ui.input(|i| i.time) * 0.6).fract() as f32;
                     let width = bar.width() / 4.0;
                     let progress = Rect::from_min_size(
@@ -2430,7 +3271,7 @@ impl Browser {
                     cancel = t::secondary_button(ui, "Cancel", None, true).clicked();
                     ui.label(t::text(
                         "Your files remain local. Cancel keeps the current episode open.",
-                        t::SECONDARY, t::TEXT_MUTED,
+                        t::SECONDARY, t::text_muted(),
                     ));
                     ctx.request_repaint_after(Duration::from_millis(50));
                 } else if let Some((path, error)) = &self.error {
@@ -2438,9 +3279,9 @@ impl Browser {
                     ui.label(t::text(
                         "Turn metadata could not be read. Choose a rendered episode directory \
                          or fix the metadata and try again.",
-                        t::TEXT_13, t::TEXT_MUTED,
+                        t::TEXT_13, t::text_muted(),
                     ));
-                    ui.label(t::text(error, t::SECONDARY, t::STATUS_FAILED));
+                    ui.label(t::text(error, t::SECONDARY, t::status_failed()));
                     ui.horizontal(|ui| {
                         choose = t::primary_button(ui, "Choose directory", None, true).clicked();
                         if t::secondary_button(ui, "Try again", None, true).clicked() {
@@ -2453,7 +3294,7 @@ impl Browser {
                     } else {
                         "Choose a directory containing episode_manifest.json."
                     };
-                    ui.label(t::text(hint, t::SECONDARY, t::TEXT_MUTED));
+                    ui.label(t::text(hint, t::SECONDARY, t::text_muted()));
                 } else if let Some((message, position)) = &device {
                     state_heading(ui, "headphones-22-accent", "Audio output unavailable")
                         .on_hover_text(message);
@@ -2465,12 +3306,12 @@ impl Browser {
                         ),
                         None => "The selected device was disconnected. Choose another output to continue.".to_owned(),
                     };
-                    ui.label(t::text(body, t::TEXT_13, t::TEXT_MUTED));
+                    ui.label(t::text(body, t::TEXT_13, t::text_muted()));
                     ui.horizontal(|ui| {
                         let button = t::primary_button(ui, "Choose output", None, true);
                         egui::Popup::menu(&button).show(|ui| {
                             if self.device_list.is_empty() {
-                                ui.label(t::text("No output devices found", t::SECONDARY, t::TEXT_MUTED));
+                                ui.label(t::text("No output devices found", t::SECONDARY, t::text_muted()));
                             }
                             for name in &self.device_list {
                                 if ui.selectable_label(false, name).clicked() {
@@ -2486,7 +3327,7 @@ impl Browser {
                     ui.label(t::text(
                         format!("{file} was not found. Transcript and verification history are available. \
                                  Restore the file or regenerate the selected turn."),
-                        t::TEXT_13, t::TEXT_MUTED,
+                        t::TEXT_13, t::text_muted(),
                     ));
                     ui.horizontal(|ui| {
                         let preset = crate::runner::Preset::RegenerateTurns(self.selected_turns());
@@ -2524,14 +3365,163 @@ impl Browser {
     }
 }
 impl Browser {
+    fn show_fullscreen_picture(&mut self, ui: &mut Ui) {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0, egui::Color32::BLACK);
+        let Some(turn) = self.selected else {
+            return;
+        };
+        let position = self.audio_position();
+        if let Some(frame) = self.picture_frame(turn, position) {
+            let motion = if self.harness {
+                None
+            } else if let Some(path) = frame.clip.as_ref() {
+                let rect = ui.max_rect();
+                let (decode_w, decode_h) =
+                    picture::Preview::P1080.decode_size(rect.width(), rect.height());
+                self.motion
+                    .present(ui.ctx(), path, frame.clip_ms, decode_w, decode_h)
+            } else {
+                self.motion.idle();
+                None
+            };
+            if picture::show_fullscreen(
+                ui,
+                &frame,
+                self.preferences.picture_youtube,
+                &mut self.picture_tex,
+                motion.as_ref(),
+                self.picture_fullscreen_since
+                    .is_some_and(|started| started.elapsed() < Duration::from_secs(4)),
+            ) {
+                self.set_picture_fullscreen(ui.ctx(), false);
+            }
+        } else {
+            self.motion.idle();
+        }
+        if self.review_run.is_some() {
+            self.show_review_hud(ui.ctx());
+        }
+    }
+
+    fn show_review_hud(&mut self, ctx: &egui::Context) {
+        let Some(run) = self.review_run.as_ref() else {
+            return;
+        };
+        let current = run.current();
+        let heading = if run.complete {
+            "All changes verified".to_owned()
+        } else {
+            format!("Review {} of {}", run.pos + 1, run.queue.len())
+        };
+        let text = current.map_or_else(String::new, |turn| {
+            self.editing.body(turn).map_or_else(
+                || {
+                    self.episode
+                        .as_ref()
+                        .and_then(|episode| episode.turns.get(turn))
+                        .map(|turn| turn.first_words.clone())
+                        .unwrap_or_default()
+                },
+                |body| script::display_body(body),
+            )
+        });
+        let open_notes = current.map_or_else(Vec::new, |turn| {
+            let Some(episode) = &self.episode else {
+                return Vec::new();
+            };
+            self.notes.store.as_ref().map_or_else(Vec::new, |store| {
+                store
+                    .resolved(episode)
+                    .into_iter()
+                    .filter(|note| note.turn_idx == Some(turn) && note.note.is_open())
+                    .map(|note| note.note.text)
+                    .collect()
+            })
+        });
+        let undo_available = self
+            .review_undo
+            .as_ref()
+            .is_some_and(|undo| Instant::now() < undo.until);
+        let mut verify = false;
+        let mut leave = false;
+        let mut undo = false;
+        egui::Area::new(egui::Id::new("review_supercut_hud"))
+            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -28.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(t::bg_surface().gamma_multiply(0.96))
+                    .stroke(egui::Stroke::new(t::BORDER, t::status_warning()))
+                    .corner_radius(t::RADIUS_DIALOG as u8)
+                    .inner_margin(egui::Margin::same(t::SPACE_14 as i8))
+                    .show(ui, |ui| {
+                        ui.set_width(560.0);
+                        ui.heading(t::heading(heading, t::SECTION_TITLE));
+                        if !text.is_empty() {
+                            ui.label(t::text(text, t::BODY, t::text_primary()));
+                        }
+                        for note in open_notes {
+                            ui.label(t::text(format!("⚑ {note}"), t::SECONDARY, t::note()));
+                        }
+                        ui.horizontal(|ui| {
+                            if !run.complete {
+                                verify = t::primary_button(ui, "✓ Verify and next", None, true)
+                                    .clicked();
+                            }
+                            if undo_available {
+                                undo = t::secondary_button(ui, "Undo verify", None, true).clicked();
+                            }
+                            leave =
+                                t::secondary_button(ui, "Leave review  Esc", None, true).clicked();
+                        });
+                        ui.label(t::text(
+                            "V/Enter verify · ←/→ move · Space pause · R replay · N note",
+                            t::CAPTION,
+                            t::text_muted(),
+                        ));
+                    });
+            });
+        if verify
+            && let Some(turn) = current
+            && self.verify_turn(turn)
+        {
+            let next = self.review_run.as_mut().and_then(|run| run.next());
+            if let Some(next) = next {
+                self.stop_audio();
+                self.select(next);
+                if let Some(run) = self.review_run.as_mut() {
+                    run.begin_gap(Instant::now());
+                }
+            } else {
+                self.stop_audio();
+                if let Some(run) = self.review_run.as_mut() {
+                    run.complete = true;
+                }
+            }
+        }
+        if leave {
+            self.leave_review_run(ctx);
+        }
+        if undo {
+            self.undo_review();
+        }
+    }
+
     /// AI sidebar (R7) on the left, the rest of the app beside it.
     fn show(&mut self, ui: &mut Ui) {
+        if self.picture_fullscreen {
+            self.show_main_fullscreen(ui);
+            return;
+        }
+        self.ai.hidden = !self.preferences.show_ai;
         if ui.ctx().input_mut(|i| {
             i.consume_key(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
                 egui::Key::A,
             )
-        }) {
+        }) && self.preferences.show_ai
+        {
             self.ai.expanded = !self.ai.expanded;
         }
         let full = ui.max_rect();
@@ -2572,8 +3562,8 @@ impl Browser {
             return;
         }
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0, t::BG_WINDOW);
-        let header = Rect::from_min_size(rect.min, vec2(rect.width(), t::EPISODE_HEADER_HEIGHT));
+        ui.painter().rect_filled(rect, 0, t::bg_window());
+        let header = Rect::from_min_size(rect.min, vec2(rect.width(), t::HEADER_SLIM_HEIGHT));
         let progress_h = if self.render_progress().is_some() {
             t::PROGRESS_HEIGHT
         } else {
@@ -2605,44 +3595,33 @@ impl Browser {
             playback.right_top(),
         );
         let workspace = Rect::from_min_max(header.left_bottom(), strip.right_top());
-        self.header(&mut view::region(ui, "header", header, t::BG_SURFACE));
+        self.header(&mut view::region(ui, "header", header, t::bg_surface()));
         if self.discrepancy_open {
             self.discrepancy_audio_strip(&mut view::region(
                 ui,
                 "audio_strip",
                 strip,
-                t::BG_SURFACE,
+                t::bg_surface(),
             ));
         }
-        self.playback(&mut view::region(ui, "playback", playback, t::BG_RAISED));
-        self.status(&mut view::region(ui, "status", status, t::BG_WINDOW));
+        self.playback(&mut view::region(ui, "playback", playback, t::bg_raised()));
+        self.status(&mut view::region(ui, "status", status, t::bg_window()));
         if self.episode.is_some() && self.discrepancy_open {
             self.discrepancy_review(&mut view::region(
                 ui,
                 "discrepancy",
                 view::inset(workspace, t::SPACE_16, t::SPACE_12),
-                t::BG_WINDOW,
+                t::bg_window(),
             ));
         } else if self.episode.is_some() {
-            let timeline_max = (workspace.height() * t::TIMELINE_MAX_FRACTION).max(t::TIMELINE_MIN);
-            let timeline_h = self
-                .preferences
-                .timeline_height
-                .unwrap_or(t::TIMELINE_HEIGHT)
-                .clamp(t::TIMELINE_MIN, timeline_max);
-            let timeline = Rect::from_min_size(workspace.min, vec2(workspace.width(), timeline_h));
-            let filter = Rect::from_min_size(
-                timeline.left_bottom(),
-                vec2(
-                    workspace.width(),
-                    if self.find.replace_open {
-                        t::FIND_BAR_HEIGHT + t::REPLACE_BAR_HEIGHT
-                    } else {
-                        t::FIND_BAR_HEIGHT
-                    },
+            let timeline = Rect::from_min_max(
+                pos2(
+                    workspace.left(),
+                    workspace.bottom() - t::DOCK_TIMELINE_HEIGHT,
                 ),
+                workspace.max,
             );
-            let review = Rect::from_min_max(filter.left_bottom(), workspace.max);
+            let review = Rect::from_min_max(workspace.min, timeline.right_top());
             // Stage stills column (R8) takes the right edge of the review
             // row when a plan loaded; `review` below is the remaining area.
             let stage_width = self
@@ -2661,7 +3640,6 @@ impl Browser {
                 }
                 _ => (review, None),
             };
-            self.filter_bar(&mut view::region(ui, "filters", filter, t::BG_RAISED));
             let visible = self.visible_indices();
             let (matches, playing, selected_turn) = {
                 let e = self.episode.as_ref().unwrap();
@@ -2679,9 +3657,22 @@ impl Browser {
                 .editing
                 .markers(self.episode.as_ref().unwrap().turns.len());
             let edited = markers.clone().unwrap_or_default();
+            let note_markers = self.notes.store.as_ref().map_or_else(Vec::new, |store| {
+                store
+                    .resolved(self.episode.as_ref().unwrap())
+                    .into_iter()
+                    .map(|note| NoteMarker {
+                        ms: note.ms,
+                        speaker_idx: note
+                            .turn_idx
+                            .map(|idx| self.episode.as_ref().unwrap().turns[idx].speaker_idx),
+                        open: note.note.is_open(),
+                    })
+                    .collect()
+            });
             let render_progress = self.render_progress().cloned();
-            let clicked = timeline::show(
-                &mut view::region(ui, "timeline", timeline, t::BG_WINDOW),
+            let dock_action = timeline::show_dock(
+                &mut view::region(ui, "timeline", timeline, t::bg_window()),
                 self.episode.as_ref().unwrap(),
                 &self.overview,
                 &mut self.timeline,
@@ -2689,74 +3680,157 @@ impl Browser {
                 self.selected,
                 playing,
                 self.waveforms.as_ref(),
+                &note_markers,
                 &edited,
                 render_progress.as_ref(),
                 &mut self.editing,
             );
-            if let Some((i, double)) = clicked {
+            if let Some((i, double)) = dock_action.clicked {
                 if double {
                     self.open_editor(i);
                 } else {
                     self.multi_select(i, ctx.input(|i| i.modifiers));
                 }
             }
-            let h_split = view::splitter_horizontal(
-                ui,
-                "timeline_splitter",
-                timeline.bottom(),
-                workspace.left(),
-                workspace.right(),
-            );
-            if h_split.reset {
-                self.preferences.timeline_height = None;
-            } else if h_split.drag_delta != 0.0 {
-                let next = (timeline_h + h_split.drag_delta).clamp(t::TIMELINE_MIN, timeline_max);
-                self.preferences.timeline_height = Some(next);
+            if let Some(ms) = dock_action.seek_ms {
+                self.seek_episode_time(ms);
             }
-            // The inspector takes the right of the review row whenever a turn is
-            // selected (or Jobs is open), unless the operator hid the side panel.
             let selected_turn = self.selected.or(selected_turn);
-            let mode = self.jobs.mode.unwrap_or(InspectorMode::SelectedTurn);
-            let show_inspector = !self.preferences.inspector_hidden
-                && (selected_turn.is_some() || mode == InspectorMode::Jobs);
-            let stage_position = self.audio_position();
-            let stage_frame = (show_inspector
-                && mode == InspectorMode::SelectedTurn
-                && !self.editing.k.script_view
-                && self.preferences.picture_youtube)
-                .then_some(selected_turn)
-                .flatten()
-                .and_then(|turn| self.picture_frame(turn, stage_position));
-            let show_stage = stage_frame.is_some();
-            let (table_rect, inspector_rect) = if show_inspector {
-                let width = if show_stage {
-                    picture::stage_width(review.width(), self.preferences.inspector_width)
-                } else {
-                    mode.panel_width(self.preferences.inspector_width, review.width())
-                };
-                let inspector =
-                    Rect::from_min_max(pos2(review.right() - width, review.top()), review.max);
-                (
-                    Rect::from_min_max(review.min, pos2(inspector.left(), review.bottom())),
-                    Some(inspector),
-                )
+            let show_inspector = !self.preferences.inspector_hidden;
+            let (right_rect, inspector_rect) = if show_inspector {
+                let max = (review.width() - t::REVIEW_RIGHT_MIN).max(1.0);
+                let width = self
+                    .preferences
+                    .inspector_width
+                    .unwrap_or(review.width() * t::REVIEW_LEFT_FRACTION)
+                    .clamp(t::REVIEW_LEFT_MIN.min(max), max);
+                let left =
+                    Rect::from_min_max(review.min, pos2(review.left() + width, review.bottom()));
+                (Rect::from_min_max(left.right_top(), review.max), Some(left))
             } else {
                 (review, None)
             };
+            let tabs =
+                Rect::from_min_size(right_rect.min, vec2(right_rect.width(), t::TAB_BAR_HEIGHT));
+            let mut tabs_ui = view::region(
+                ui,
+                "review_tabs",
+                view::inset(tabs, t::SPACE_12, 0.0),
+                t::bg_window(),
+            );
+            let note_count = self.notes.store.as_ref().map_or(0, |store| {
+                store.resolved(self.episode.as_ref().unwrap()).len()
+            });
+            let failed = self.episode.as_ref().unwrap().count(V::Failed);
+            tabs_ui.horizontal(|ui| {
+                for (label, choice) in [
+                    ("Transcript".to_owned(), InspectorMode::SelectedTurn),
+                    (format!("Notes {note_count}"), InspectorMode::Notes),
+                    (format!("Verify {failed}"), InspectorMode::Verification),
+                    ("Jobs".to_owned(), InspectorMode::Jobs),
+                ] {
+                    if ui
+                        .selectable_label(
+                            self.jobs.mode.unwrap_or(InspectorMode::SelectedTurn) == choice,
+                            label,
+                        )
+                        .clicked()
+                    {
+                        self.jobs.mode = Some(choice);
+                    }
+                }
+            });
+            view::rule(ui, tabs);
+            let mode = self.jobs.mode.unwrap_or(InspectorMode::SelectedTurn);
+            let filter_h = if mode == InspectorMode::SelectedTurn {
+                self.filter_height()
+            } else {
+                0.0
+            };
+            let filter =
+                Rect::from_min_size(tabs.left_bottom(), vec2(right_rect.width(), filter_h));
+            if filter_h > 0.0 {
+                self.filter_bar(&mut view::region(ui, "filters", filter, t::bg_window()));
+            }
+            let table_rect = Rect::from_min_max(filter.left_bottom(), right_rect.max);
             let read_position = (self.preferences.read_along
                 && matches!(self.transport, Transport::Playing(_)))
             .then(|| self.audio_position().as_millis() as u64);
-            let (clicked, edit_action) = if self.editing.k.script_view {
+            let note_counts = {
+                let episode = self.episode.as_ref().unwrap();
+                let mut counts = vec![0; episode.turns.len()];
+                if let Some(store) = &self.notes.store {
+                    for note in store.resolved(episode) {
+                        if let Some(idx) = note.turn_idx
+                            && let Some(slot) = counts.get_mut(idx)
+                        {
+                            *slot += 1;
+                        }
+                    }
+                }
+                counts
+            };
+            let review_flags = self.review_flags();
+            let (clicked, edit_action, bubble_action) = if mode != InspectorMode::SelectedTurn {
+                match mode {
+                    InspectorMode::Jobs => self.jobs_panel(&mut view::region(
+                        ui,
+                        "jobs",
+                        view::inset(table_rect, t::SPACE_12, 0.0),
+                        t::bg_surface(),
+                    )),
+                    InspectorMode::Notes => {
+                        let edited = self.editing.markers(self.episode.as_ref().unwrap().turns.len()).unwrap_or_default();
+                        let controls = notes::AgentControls {
+                            selected: &mut self.preferences.notes_agent,
+                            installed: &self.notes_agents,
+                            busy: self.jobs.busy() || self.editing.busy(),
+                            edited_count: edited.len(),
+                        };
+                        let outcome = self.notes.show_panel(
+                            &mut view::region(
+                                ui,
+                                "notes",
+                                view::inset(table_rect, t::SPACE_16, t::SPACE_12),
+                                t::bg_surface(),
+                            ),
+                            self.episode.as_ref().unwrap(),
+                            controls,
+                        );
+                        if let Some(note) = outcome.jump {
+                            self.jump_to_note(note);
+                        }
+                        if outcome.regenerate {
+                            self.request_regenerate_edited(edited, &ctx);
+                        }
+                    }
+                    InspectorMode::Verification => {
+                        if let Some(turn) = self.selected {
+                            self.verification_panel(
+                                &mut view::region(
+                                    ui,
+                                    "verification",
+                                    view::inset(table_rect, t::SPACE_16, 0.0),
+                                    t::bg_surface(),
+                                ),
+                                turn,
+                            );
+                        }
+                    }
+                    InspectorMode::SelectedTurn => {}
+                }
+                (None, None, None)
+            } else if self.editing.k.script_view {
                 let action = phase_k::script_table(
-                    &mut view::region(ui, "script_table", table_rect, t::BG_SURFACE),
+                    &mut view::region(ui, "script_table", table_rect, t::bg_surface()),
                     &mut self.editing,
                     self.preferences.edit_mode,
                     !self.jobs.busy(),
                 );
-                (None, action)
+                (None, action, None)
             } else {
                 table::show(
-                    &mut view::region(ui, "table", table_rect, t::BG_SURFACE),
+                    &mut view::region(ui, "table", table_rect, t::bg_surface()),
                     self.episode.as_ref().unwrap(),
                     &visible,
                     &mut self.table_cache,
@@ -2768,6 +3842,8 @@ impl Browser {
                     &self.jobs.selected,
                     &edited,
                     &self.jobs.regenerated,
+                    &review_flags,
+                    &note_counts,
                     markers.is_none(),
                     &self.find,
                     &self.filters.search,
@@ -2776,9 +3852,64 @@ impl Browser {
                     self.preferences.edit_mode,
                     !self.jobs.busy() && self.pending.is_none(),
                     render_progress.as_ref(),
+                    self.human_heard.as_mut().filter(|draft| !draft.in_card),
                 )
             };
             self.edit_action(edit_action, &ctx);
+            if let Some(action) = bubble_action {
+                match action {
+                    table::BubbleAction::Play(idx) => {
+                        if self.transport.turn() == Some(idx) {
+                            self.play_selected();
+                        } else {
+                            if self.select(idx) && self.transport != Transport::Playing(idx) {
+                                let playable = self.episode.as_ref().is_some_and(|episode| {
+                                    episode
+                                        .turns
+                                        .get(idx)
+                                        .is_some_and(|turn| turn.verification != V::MissingAudio)
+                                });
+                                if playable {
+                                    self.start_audio(idx);
+                                } else {
+                                    self.stop_audio();
+                                    self.missing_audio_card = true;
+                                }
+                            }
+                        }
+                    }
+                    table::BubbleAction::Regenerate(idx) => {
+                        if self.select(idx) {
+                            self.editing.k.action = Some(phase_k::MenuAction::Regenerate(idx));
+                        }
+                    }
+                    table::BubbleAction::Note(idx) => {
+                        if self.editing.allow_selection(idx, false) {
+                            if self.transport.turn().is_some_and(|turn| turn != idx) {
+                                self.stop_audio();
+                            }
+                            if self.select(idx) {
+                                self.open_note_composer(&ctx);
+                            }
+                        }
+                    }
+                    table::BubbleAction::Edit(idx) => self.open_editor(idx),
+                    table::BubbleAction::SoundsRight(idx) => self.record_human_verdict(
+                        idx,
+                        crate::human_verdicts::Verdict::SoundsRight,
+                        None,
+                    ),
+                    table::BubbleAction::Heard(idx) => self.start_human_heard(idx, false, &ctx),
+                    table::BubbleAction::HeardSave => self.save_human_heard(),
+                    table::BubbleAction::HeardCancel => self.human_heard = None,
+                    table::BubbleAction::UndoVerdict(idx) => {
+                        self.record_human_verdict(idx, crate::human_verdicts::Verdict::Undo, None)
+                    }
+                    table::BubbleAction::Verify(idx) => {
+                        self.verify_turn(idx);
+                    }
+                }
+            }
             if let Some((i, double)) = clicked {
                 if double {
                     self.open_editor(i);
@@ -2787,105 +3918,17 @@ impl Browser {
                 }
             }
             let selected_turn = self.selected.or(selected_turn);
-            if let Some(rect) = inspector_rect
-                && mode == InspectorMode::Jobs
-            {
-                self.jobs_panel(&mut view::region(
-                    ui,
-                    "jobs",
-                    view::inset(rect, t::SPACE_12, 0.0),
-                    t::BG_SURFACE,
-                ));
-            } else if self.editing.k.script_view
+            if self.editing.k.script_view
                 && let Some(rect) = inspector_rect
             {
                 self.structure_panel(&mut view::region(
                     ui,
                     "structure_panel",
                     view::inset(rect, t::SPACE_12, 0.0),
-                    t::BG_SURFACE,
+                    t::bg_surface(),
                 ));
             } else if let (Some(turn), Some(rect)) = (selected_turn, inspector_rect) {
-                if mode == InspectorMode::Verification {
-                    self.verification_panel(
-                        &mut view::region(
-                            ui,
-                            "verification",
-                            view::inset(rect, t::SPACE_16, 0.0),
-                            t::BG_SURFACE,
-                        ),
-                        turn,
-                    );
-                } else if show_stage {
-                    let frame = stage_frame.as_ref().unwrap();
-                    let strip_h = 148.0_f32.min(rect.height() * 0.32).max(88.0);
-                    let picture_rect =
-                        Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - strip_h));
-                    let strip_rect =
-                        Rect::from_min_max(pos2(rect.left(), picture_rect.bottom()), rect.max);
-                    let stage = view::inset(picture_rect, t::SPACE_16, t::SPACE_12);
-                    let (view_w, view_h) =
-                        picture::fit_16_9(stage.width(), (stage.height() - 70.0).max(1.0));
-                    let (decode_w, decode_h) =
-                        self.preferences.picture_preview.decode_size(view_w, view_h);
-                    let motion = if self.harness {
-                        None
-                    } else if let Some(path) = frame.clip.as_ref() {
-                        self.motion
-                            .present(&ctx, path, frame.clip_ms, decode_w, decode_h)
-                    } else {
-                        self.motion.idle();
-                        None
-                    };
-                    let file_px = motion.as_ref().and_then(|_| self.motion.source_size());
-                    let mut youtube = self.preferences.picture_youtube;
-                    let mut preview = self.preferences.picture_preview;
-                    picture::show(
-                        &mut view::region(ui, "picture_stage", stage, t::BG_SURFACE),
-                        frame,
-                        &mut youtube,
-                        &mut self.picture_tex,
-                        motion.as_ref(),
-                        file_px,
-                        &mut preview,
-                    );
-                    self.preferences.picture_youtube = youtube;
-                    self.preferences.picture_preview = preview;
-                    let text = self
-                        .editing
-                        .body(turn)
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| {
-                            self.episode.as_ref().unwrap().turns[turn]
-                                .first_words
-                                .clone()
-                        });
-                    let followed =
-                        (self.transport.turn() == Some(turn)).then(|| self.audio_position());
-                    let enabled = !self.jobs.busy() && self.pending.is_none();
-                    let follow = inspector::read_along_strip(
-                        &mut view::region(
-                            ui,
-                            "read_along_strip",
-                            view::inset(strip_rect, t::SPACE_16, t::SPACE_8),
-                            t::BG_SURFACE,
-                        ),
-                        self.episode.as_ref().unwrap(),
-                        turn,
-                        &text,
-                        followed,
-                        enabled,
-                    );
-                    match follow {
-                        Some(inspector::Action::RunReadAlong) => {
-                            self.request_job(crate::runner::Preset::ReadAlong, None, &ctx);
-                        }
-                        Some(inspector::Action::RunClipTranscripts) => {
-                            self.request_job(crate::runner::Preset::ClipTranscripts, None, &ctx);
-                        }
-                        _ => {}
-                    }
-                } else {
+                {
                     let (can_previous, can_next) = neighbour_targets(&visible, Some(turn));
                     let (can_previous, can_next) = (can_previous.is_some(), can_next.is_some());
                     let file_line = self
@@ -2915,11 +3958,22 @@ impl Browser {
                     };
                     let mut youtube = self.preferences.picture_youtube;
                     let mut preview = self.preferences.picture_preview;
+                    let mut picture_height = self.preferences.picture_height;
                     let edit_mode = self.preferences.edit_mode;
                     let read_along = self.preferences.read_along;
                     let auto_advance = self.preferences.auto_advance;
+                    let note_summary =
+                        self.notes.store.as_ref().map_or_else(String::new, |store| {
+                            store
+                                .resolved(self.episode.as_ref().unwrap())
+                                .into_iter()
+                                .filter(|note| note.turn_idx == Some(turn))
+                                .map(|note| format!("{}  {}", view::time(note.ms), note.note.text))
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        });
                     let (action, edit_action) = inspector::show(
-                        &mut view::region(ui, "inspector", rect, t::BG_SURFACE),
+                        &mut view::region(ui, "inspector", rect, t::bg_surface()),
                         InspectorMode::SelectedTurn,
                         self.episode.as_ref().unwrap(),
                         turn,
@@ -2929,6 +3983,7 @@ impl Browser {
                         can_previous,
                         can_next,
                         &file_line,
+                        &note_summary,
                         &mut self.editing,
                         edit_mode,
                         edited.contains(&turn),
@@ -2941,11 +3996,26 @@ impl Browser {
                         &mut self.picture_tex,
                         motion.as_ref(),
                         &mut preview,
+                        self.human_heard
+                            .as_mut()
+                            .filter(|draft| draft.in_card && draft.turn == turn),
+                        &mut picture_height,
                     );
                     self.preferences.picture_youtube = youtube;
                     self.preferences.picture_preview = preview;
+                    self.preferences.picture_height = picture_height;
                     self.edit_action(edit_action, &ctx);
                     match action {
+                        Some(inspector::Action::Repair) => self.request_job(
+                            crate::runner::Preset::Repair(Some(vec![
+                                self.episode.as_ref().unwrap().turns[turn].index,
+                            ])),
+                            None,
+                            &ctx,
+                        ),
+                        Some(inspector::Action::Verify) => {
+                            self.request_job(crate::runner::Preset::Verify, None, &ctx)
+                        }
                         Some(inspector::Action::Previous) => {
                             if let Some(t) = neighbour_targets(&visible, Some(turn)).0 {
                                 self.select(t);
@@ -2965,32 +4035,44 @@ impl Browser {
                         Some(inspector::Action::RunClipTranscripts) => {
                             self.request_job(crate::runner::Preset::ClipTranscripts, None, &ctx);
                         }
+                        Some(inspector::Action::SoundsRight) => self.record_human_verdict(
+                            turn,
+                            crate::human_verdicts::Verdict::SoundsRight,
+                            None,
+                        ),
+                        Some(inspector::Action::Heard) => {
+                            self.start_human_heard(turn, true, &ctx)
+                        }
+                        Some(inspector::Action::HeardSave) => self.save_human_heard(),
+                        Some(inspector::Action::HeardCancel) => self.human_heard = None,
+                        Some(inspector::Action::UndoVerdict) => self.record_human_verdict(
+                            turn,
+                            crate::human_verdicts::Verdict::Undo,
+                            None,
+                        ),
+                        Some(inspector::Action::Fullscreen) => {
+                            self.set_picture_fullscreen(&ctx, true)
+                        }
                         None => {}
                     }
                 }
             }
             if let Some(inspector) = inspector_rect {
                 let width = inspector.width();
-                let (min_w, max_w) = if show_stage {
-                    picture::stage_bounds(review.width())
-                } else {
-                    (
-                        t::INSPECTOR_MIN,
-                        (review.width() * t::INSPECTOR_MAX_FRACTION).max(t::INSPECTOR_MIN),
-                    )
-                };
+                let max_w = (review.width() - t::REVIEW_RIGHT_MIN).max(1.0);
+                let min_w = t::REVIEW_LEFT_MIN.min(max_w);
                 let v_split = view::splitter_vertical(
                     ui,
                     "inspector_splitter",
-                    inspector.left(),
+                    inspector.right(),
                     review.top(),
                     review.bottom(),
                 );
                 if v_split.reset {
                     self.preferences.inspector_width = None;
                 } else if v_split.drag_delta != 0.0 {
-                    // Inspector is on the right: drag left widens it.
-                    let next = (width - v_split.drag_delta)
+                    // Left review column grows when dragged to the right.
+                    let next = (width + v_split.drag_delta)
                         .clamp(min_w, max_w)
                         .min(review.width());
                     self.preferences.inspector_width = Some(next);
@@ -3001,13 +4083,13 @@ impl Browser {
                     ui,
                     "stage_stills",
                     view::inset(stage_rect, t::SPACE_8, t::SPACE_8),
-                    t::BG_SURFACE,
+                    t::bg_surface(),
                 );
                 if let Some(error) = self.stage_error.clone() {
                     stage_ui.label(
-                        t::text("Stage stills", t::BODY, t::TEXT_PRIMARY).font(t::bold(t::BODY)),
+                        t::text("Stage stills", t::BODY, t::text_primary()).font(t::bold(t::BODY)),
                     );
-                    stage_ui.label(t::text(error, t::SECONDARY, t::STATUS_FAILED));
+                    stage_ui.label(t::text(error, t::SECONDARY, t::status_failed()));
                 } else {
                     let selected_turn_id = self.selected.and_then(|idx| {
                         self.episode
@@ -3058,7 +4140,7 @@ impl Browser {
                 }
             }
         } else {
-            self.empty(&mut view::region(ui, "empty", workspace, t::BG_WINDOW));
+            self.empty(&mut view::region(ui, "empty", workspace, t::bg_window()));
         }
         self.workspace_card(&ctx);
         self.confirmation_dialog(&ctx);
@@ -3067,11 +4149,68 @@ impl Browser {
         self.pair_window(&ctx);
         self.phase_j_sheets(&ctx);
         self.draft_guard(&ctx);
+        let line = self.notes.turn_awaiting_line().and_then(|id| {
+            let turns = &self.episode.as_ref()?.turns;
+            let index = turns.iter().position(|turn| turn.id == id)?;
+            self.editing.body(index).map(notes::excerpt)
+        });
+        if let Some(line) = line {
+            self.notes.fill_line(line);
+        }
+        self.notes.show_composer(&ctx);
+    }
+
+    fn show_main_fullscreen(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if let Some(waveforms) = self.waveforms.as_mut() {
+            waveforms.poll();
+        }
+        self.shortcuts(&ctx);
+        self.show_fullscreen_picture(ui);
+        self.fullscreen_note_controls(&ctx);
+        let line = self.notes.turn_awaiting_line().and_then(|id| {
+            let turns = &self.episode.as_ref()?.turns;
+            let index = turns.iter().position(|turn| turn.id == id)?;
+            self.editing.body(index).map(notes::excerpt)
+        });
+        if let Some(line) = line {
+            self.notes.fill_line(line);
+        }
+        self.notes.show_composer(&ctx);
+    }
+
+    /// Note and Dictate buttons over the full-screen picture. Holding N does the
+    /// same as Dictate.
+    fn fullscreen_note_controls(&mut self, ctx: &egui::Context) {
+        if self.notes.composer_open() {
+            return;
+        }
+        let (mut note, mut dictate) = (false, false);
+        egui::Area::new(egui::Id::new("fullscreen_note_controls"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-24.0, -24.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    note = t::secondary_button(ui, "Note  N", None, true).clicked();
+                    dictate = t::secondary_button(ui, "● Dictate  hold N", None, true).clicked();
+                });
+            });
+        if note || dictate {
+            self.open_note_composer(ctx);
+        }
+        if dictate && self.notes.composer_open() {
+            self.notes.start_dictation(ctx);
+        }
     }
 }
 impl eframe::App for Browser {
+    fn on_exit(&mut self) {
+        dictate::shutdown();
+    }
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_load(ctx);
+        self.poll_live(ctx);
+        self.remember_spot();
         self.poll_project(ctx);
         self.poll_jobs(ctx);
         self.poll_phase_j(ctx);
@@ -3082,6 +4221,13 @@ impl eframe::App for Browser {
         self.poll_review_save();
         self.poll_daw();
         self.poll_audio(ctx);
+        if self.notes.poll() {
+            ctx.request_repaint();
+        }
+        // A delayed repaint counts as pending, so a screenshot run would never settle.
+        if self.episode.is_some() && self.capture.is_none() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
         self.installer.poll(ctx);
         self.capture_logic(ctx);
     }
@@ -3136,12 +4282,12 @@ fn empty_left(ui: &mut Ui, new: &mut bool) -> bool {
             .fit_to_exact_size(egui::Vec2::splat(t::HERO_ICON)),
     );
     ui.label(t::heading(HERO_TITLE_TEXT, t::HERO_TITLE));
-    ui.label(t::text(HERO_BODY_TEXT, t::TEXT_14, t::TEXT_MUTED));
+    ui.label(t::text(HERO_BODY_TEXT, t::TEXT_14, t::text_muted()));
     ui.horizontal(|ui| {
         open |=
             t::primary_button(ui, "Open Episode", Some("folder-open-16-on-accent"), true).clicked();
         *new |= t::secondary_button(ui, "New Episode…", None, true).clicked();
-        ui.label(t::text("Cmd+O", t::BODY, t::TEXT_MUTED));
+        ui.label(t::text("Cmd+O", t::BODY, t::text_muted()));
     });
     ui.add_space(t::SPACE_16);
     t::field_label(ui, DIR_LIST_TITLE);
@@ -3150,7 +4296,7 @@ fn empty_left(ui: &mut Ui, new: &mut bool) -> bool {
         ui.label(
             egui::RichText::new(text)
                 .font(t::mono(t::BODY))
-                .color(t::TEXT_MUTED),
+                .color(t::text_muted()),
         );
     }
     open
@@ -3365,6 +4511,24 @@ fn extend_path() {
 
 pub fn run() -> eframe::Result {
     extend_path();
+    if std::env::args().nth(1).as_deref() == Some("--transcribe-wav") {
+        let Some(path) = std::env::args_os().nth(2) else {
+            eprintln!("scriptcast-ui: --transcribe-wav requires PATH");
+            std::process::exit(2);
+        };
+        match dictate::transcribe_file(std::path::Path::new(&path)) {
+            Ok(text) if !text.trim().is_empty() => println!("{}", text.trim()),
+            Ok(_) => {
+                eprintln!("scriptcast-ui: no speech was recognised");
+                std::process::exit(1);
+            }
+            Err(error) => {
+                eprintln!("scriptcast-ui: {error}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("--job-worker") {
         let path = std::env::args_os().nth(2).expect("worker record");
         if let Err(message) = crate::detached::worker(std::path::Path::new(&path)) {
@@ -3688,6 +4852,36 @@ mod tests {
         );
     }
     #[test]
+    fn note_playhead_uses_audio_position_or_selected_turn_start() {
+        let episode = fixture();
+        let turn = &episode.turns[0];
+        assert_eq!(
+            note_playhead(&episode, Transport::Idle, Some(0), Duration::from_secs(9)),
+            Some((0, 0, turn.start_ms))
+        );
+        let duration = turn.end_ms - turn.start_ms;
+        assert_eq!(
+            note_playhead(
+                &episode,
+                Transport::Paused(0),
+                Some(2),
+                Duration::from_millis(duration + 500),
+            ),
+            Some((0, duration, turn.end_ms))
+        );
+        assert_eq!(
+            note_playhead(&episode, Transport::Idle, None, Duration::ZERO),
+            None
+        );
+    }
+
+    #[test]
+    fn plain_n_is_ignored_while_typing_or_a_dialog_is_open() {
+        assert!(note_shortcut_allowed(false, false));
+        assert!(!note_shortcut_allowed(true, false));
+        assert!(!note_shortcut_allowed(false, true));
+    }
+    #[test]
     fn auto_advance_targets_next_visible_turn_and_stops_at_the_end() {
         let mut e = fixture();
         // Speaker filter leaves turns 1 and 3 (indices 0 and 2) visible:
@@ -3749,6 +4943,80 @@ mod tests {
             ("First words", "Hello, world.")
         );
     }
+    #[test]
+    fn reopening_an_episode_returns_to_the_saved_spot() {
+        let ctx = egui::Context::default();
+        let mut app = Browser::default();
+        app.accept_episode(fixture(), &ctx);
+        app.select(2);
+        app.remember_spot();
+        let saved = serde_json::to_string(&app.preferences).unwrap();
+        let mut fresh = Browser::default();
+        fresh.preferences = serde_json::from_str(&saved).unwrap();
+        fresh.accept_episode(fixture(), &ctx);
+        assert_eq!(fresh.selected, Some(2));
+        let old: Preferences = serde_json::from_str("{}").unwrap();
+        assert!(old.spots.is_empty(), "old preferences carry no spots");
+    }
+
+    #[test]
+    fn held_n_repeats_and_typed_n_are_dropped_but_other_keys_stay() {
+        let key = |key, repeat| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut events = vec![
+            key(egui::Key::N, true),
+            egui::Event::Text("n".into()),
+            egui::Event::Text("N".into()),
+            key(egui::Key::A, true),
+            egui::Event::Text("a".into()),
+        ];
+        drop_held_n(&mut events);
+        assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn ai_sidebar_is_off_unless_settings_turns_it_on() {
+        assert!(!Preferences::default().show_ai);
+        let saved: Preferences = serde_json::from_str("{}").expect("old preferences load");
+        assert!(!saved.show_ai);
+        let ctx = egui::Context::default();
+        t::apply(&ctx);
+        let input = || egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, t::WINDOW_SIZE.into())),
+            ..Default::default()
+        };
+        let mut app = Browser::default();
+        app.ai.expanded = true;
+        ctx.run_ui(input(), |ui| app.show(ui)).textures_delta.clear();
+        assert_eq!(app.ai.width(), 0.0, "hidden rail takes no width");
+        app.preferences.show_ai = true;
+        ctx.run_ui(input(), |ui| app.show(ui)).textures_delta.clear();
+        assert!(app.ai.width() > 0.0);
+    }
+
+    #[test]
+    fn live_results_update_without_touching_playback_or_selection() {
+        let ctx = egui::Context::default();
+        let mut app = Browser::default();
+        app.accept_episode(fixture(), &ctx);
+        app.select(1);
+        app.transport = Transport::Playing(1);
+        let mut fresh = fixture();
+        fresh.turns[1].verification = V::Passed;
+        assert!(app.apply_live_results(fresh));
+        assert_eq!(app.episode.as_ref().unwrap().turns[1].verification, V::Passed);
+        assert_eq!(app.selected, Some(1));
+        assert!(matches!(app.transport, Transport::Playing(1)));
+        let mut shorter = fixture();
+        shorter.turns.pop();
+        assert!(!app.apply_live_results(shorter));
+    }
+
     #[test]
     fn inspector_renders_headlessly_in_all_transport_states() {
         let ctx = egui::Context::default();

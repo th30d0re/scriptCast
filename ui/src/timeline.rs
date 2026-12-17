@@ -8,6 +8,13 @@ use crate::{
 };
 use eframe::egui::{self, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+#[derive(Clone, Copy, Debug)]
+pub struct NoteMarker {
+    pub ms: u64,
+    pub speaker_idx: Option<usize>,
+    pub open: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TimelineView {
     pub start: f64,
@@ -51,16 +58,16 @@ impl TimelineView {
 fn zoom_button(ui: &mut Ui, label: &str) -> egui::Response {
     let galley = ui
         .painter()
-        .layout_no_wrap(label.into(), t::font(t::SECONDARY), t::TEXT_MUTED);
+        .layout_no_wrap(label.into(), t::font(t::SECONDARY), t::text_muted());
     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
     if ui.is_rect_visible(rect) {
         ui.painter().galley_with_override_text_color(
             rect.min,
             galley,
             if response.hovered() {
-                t::TEXT_PRIMARY
+                t::text_primary()
             } else {
-                t::TEXT_MUTED
+                t::text_muted()
             },
         );
     }
@@ -77,6 +84,7 @@ pub fn show(
     selected: Option<usize>,
     playing: Option<(usize, u64)>,
     waveforms: Option<&Waveforms>,
+    notes: &[NoteMarker],
     edited: &[usize],
     progress: Option<&crate::progress::Progress>,
     editing: &mut crate::editing::Editing,
@@ -84,18 +92,18 @@ pub fn show(
     let rect = ui.max_rect();
     let content = view::inset(rect, t::SPACE_20, t::SPACE_10);
     let heading = Rect::from_min_size(content.min, vec2(content.width(), t::SPACE_22));
-    let mut top = view::region(ui, "timeline_heading", heading, t::BG_WINDOW);
+    let mut top = view::region(ui, "timeline_heading", heading, t::bg_window());
     top.horizontal_centered(|ui| {
         ui.label(t::heading("Timeline", t::SECTION_TITLE));
         ui.label(
             egui::RichText::new(view::time(episode.total_ms))
                 .font(t::mono(t::NUMERIC))
-                .color(t::TEXT_MUTED),
+                .color(t::text_muted()),
         );
         ui.label(t::text(
             format!("· {} turns", episode.turns.len()),
             t::SECONDARY,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -108,7 +116,7 @@ pub fn show(
                 view.zoom(1.5, episode.total_ms);
             }
             ui.add_space(t::SPACE_8);
-            ui.label(t::text("Zoom", t::SECONDARY, t::TEXT_MUTED));
+            ui.label(t::text("Zoom", t::SECONDARY, t::text_muted()));
             ui.add_space(t::SPACE_8);
             if zoom_button(ui, "−").clicked() {
                 view.zoom(1.0 / 1.5, episode.total_ms);
@@ -150,7 +158,7 @@ pub fn show(
         let end = total * (i + 1) as f64 / sections.len() as f64;
         let colour = speaker
             .map(|s| t::speaker_colour(episode.speakers[s].colour_idx))
-            .unwrap_or(t::BG_CONTROL);
+            .unwrap_or(t::bg_control());
         let colour = if end < view.start || begin > view.end {
             colour.gamma_multiply(t::OPACITY_OVERVIEW_SECTION_OUTSIDE_VISIBLE_RANGE)
         } else {
@@ -174,9 +182,23 @@ pub fn show(
             let x = overview.left() + overview.width() * (turn.start_ms as f64 / total) as f32;
             painter.line_segment(
                 [pos2(x, overview.top()), pos2(x, overview.bottom())],
-                Stroke::new(t::BORDER, t::STATUS_FAILED),
+                Stroke::new(t::BORDER, t::status_failed()),
             );
         }
+    }
+    for note in notes {
+        let x = overview.left() + overview.width() * (note.ms as f64 / total) as f32;
+        painter.line_segment(
+            [pos2(x, overview.top()), pos2(x, overview.bottom())],
+            Stroke::new(
+                t::SPACE_2,
+                if note.open {
+                    t::accent()
+                } else {
+                    t::text_subtle()
+                },
+            ),
+        );
     }
     let visible = Rect::from_min_max(
         pos2(
@@ -223,7 +245,7 @@ pub fn show(
         let label = view::duration(tick as u64);
         let label_width = ui
             .painter()
-            .layout_no_wrap(label.clone(), t::mono(t::RULER_TICK), t::TEXT_SUBTLE)
+            .layout_no_wrap(label.clone(), t::mono(t::RULER_TICK), t::text_subtle())
             .size()
             .x;
         let x = x_at(tick).min(ruler.right() - label_width);
@@ -232,7 +254,7 @@ pub fn show(
             Rect::from_min_size(pos2(x, ruler.top()), vec2(label_width, ruler.height())),
             &label,
             t::mono(t::RULER_TICK),
-            t::TEXT_SUBTLE,
+            t::text_subtle(),
         );
         tick += step;
     }
@@ -243,11 +265,11 @@ pub fn show(
     let lane_gaps = (lane_count - 1.0) * t::TIMELINE_LANE_GAP;
     let even = ((lanes.height() - lane_gaps) / lane_count).max(0.0);
     let lane_height = even.clamp(t::TIMELINE_LANE_HEIGHT, t::TIMELINE_LANE_MAX * 2.0);
-    let mut lane_ui = view::region(ui, "lanes", lanes, t::BG_WINDOW);
+    let mut lane_ui = view::region(ui, "lanes", lanes, t::bg_window());
     let track_column = Rect::from_min_max(pos2(ruler.left(), lanes.top()), lanes.right_bottom());
     lane_ui
         .painter()
-        .rect_filled(track_column, 0, t::BG_SURFACE);
+        .rect_filled(track_column, 0, t::bg_surface());
     lane_ui.spacing_mut().item_spacing.y = t::TIMELINE_LANE_GAP;
     let mut clicked = None;
     egui::ScrollArea::vertical()
@@ -261,6 +283,27 @@ pub fn show(
                 let label = Rect::from_min_size(lane.min, vec2(label_width, lane.height()));
                 view::line(ui, label, &speaker.name, t::font(t::SPEAKER_LABEL), colour);
                 let track = Rect::from_min_max(pos2(ruler.left(), lane.top()), lane.right_bottom());
+                for note in notes.iter().filter(|note| {
+                    note.speaker_idx == Some(speaker_idx)
+                        && note.ms as f64 >= view.start
+                        && note.ms as f64 <= view.end
+                }) {
+                    let x = x_at(note.ms as f64).clamp(track.left(), track.right());
+                    let colour = if note.open {
+                        t::accent()
+                    } else {
+                        t::text_subtle()
+                    };
+                    ui.painter().line_segment(
+                        [pos2(x, lane.top()), pos2(x, lane.top() + t::SPACE_8)],
+                        Stroke::new(t::SPACE_2, colour),
+                    );
+                    ui.painter().circle_filled(
+                        pos2(x, lane.top() + t::SPACE_4),
+                        t::SPACE_2,
+                        colour,
+                    );
+                }
                 for (idx, turn) in episode.turns.iter().enumerate().filter(|(_, turn)| {
                     turn.speaker_idx == speaker_idx
                         && turn.end_ms as f64 > view.start
@@ -291,11 +334,11 @@ pub fn show(
                         t::OPACITY_DISABLED
                     };
                     let fill = if active && failed {
-                        t::BG_DANGER
+                        t::bg_danger()
                     } else if active {
-                        t::BG_SELECTED
+                        t::bg_selected()
                     } else {
-                        t::BG_SEGMENT
+                        t::bg_segment()
                     };
                     ui.painter().rect_filled(
                         block,
@@ -334,7 +377,7 @@ pub fn show(
                     if block.width() > t::SPACE_8 {
                         let label_str = format!("{:03}", turn.index);
                         let label_colour = if active && failed {
-                            t::STATUS_FAILED
+                            t::status_failed()
                         } else {
                             colour.gamma_multiply(opacity)
                         };
@@ -415,11 +458,365 @@ pub fn show(
             let x = x_at(ms).clamp(ruler.left(), ruler.right());
             ui.painter().line_segment(
                 [pos2(x, lanes.top()), pos2(x, lanes.bottom())],
-                Stroke::new(t::BORDER, t::TEXT_PRIMARY),
+                Stroke::new(t::BORDER, t::text_primary()),
             );
         }
     }
     clicked
+}
+
+#[derive(Default)]
+pub struct DockAction {
+    pub clicked: Option<(usize, bool)>,
+    pub seek_ms: Option<u64>,
+}
+
+/// Compact bottom-dock timeline: overview, ruler, one continuous episode
+/// waveform and one row of turn blocks.
+#[expect(clippy::too_many_arguments)]
+pub fn show_dock(
+    ui: &mut Ui,
+    episode: &Episode,
+    sections: &[Option<usize>],
+    view: &mut TimelineView,
+    matches: &[bool],
+    selected: Option<usize>,
+    playing: Option<(usize, u64)>,
+    waveforms: Option<&Waveforms>,
+    notes: &[NoteMarker],
+    edited: &[usize],
+    progress: Option<&crate::progress::Progress>,
+    editing: &mut crate::editing::Editing,
+) -> DockAction {
+    let mut action = DockAction::default();
+    let content = view::inset(ui.max_rect(), t::SPACE_16, t::SPACE_6);
+    let total = (episode.total_ms as f64).max(1.0);
+    // Pinch (or ctrl-scroll) zooms; a two-finger scroll moves along the episode.
+    let dock = ui.max_rect();
+    let (zoom, scroll) = ui.input(|i| {
+        if i.pointer.hover_pos().is_some_and(|p| dock.contains(p)) {
+            (i.zoom_delta(), i.smooth_scroll_delta())
+        } else {
+            (1.0, egui::Vec2::ZERO)
+        }
+    });
+    if zoom != 1.0 {
+        view.zoom(zoom as f64, episode.total_ms);
+    }
+    let along = if scroll.x.abs() > scroll.y.abs() {
+        scroll.x
+    } else {
+        scroll.y
+    };
+    if along != 0.0 && content.width() > 0.0 {
+        let width = view.end - view.start;
+        let moved = f64::from(along / content.width()) * width;
+        view.pan((view.start + view.end) / 2.0 - moved, width, total);
+    }
+    let overview = Rect::from_min_size(content.min, vec2(content.width(), t::DOCK_OVERVIEW_HEIGHT));
+    let overview_response = ui.interact(
+        overview.expand(t::SPACE_2),
+        ui.id().with("dock_overview"),
+        Sense::click_and_drag(),
+    );
+    if (overview_response.clicked() || overview_response.dragged())
+        && let Some(pointer) = overview_response.interact_pointer_pos()
+    {
+        view.pan(
+            f64::from((pointer.x - overview.left()) / overview.width()) * total,
+            view.end - view.start,
+            total,
+        );
+    }
+    let painter = ui.painter();
+    let section_width = overview.width() / sections.len().max(1) as f32;
+    for (i, speaker) in sections.iter().enumerate() {
+        let colour = speaker
+            .map(|speaker| t::speaker_colour(episode.speakers[speaker].colour_idx))
+            .unwrap_or_else(t::bg_control);
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(overview.left() + i as f32 * section_width, overview.top()),
+                pos2(
+                    (overview.left() + (i + 1) as f32 * section_width).min(overview.right()),
+                    overview.bottom(),
+                ),
+            ),
+            0.0,
+            colour,
+        );
+    }
+    for turn in episode
+        .turns
+        .iter()
+        .filter(|turn| turn.verification == VerificationState::Failed)
+    {
+        let x = overview.left() + overview.width() * (turn.start_ms as f64 / total) as f32;
+        painter.line_segment(
+            [pos2(x, overview.top()), pos2(x, overview.bottom())],
+            Stroke::new(t::SPACE_2, t::status_failed()),
+        );
+    }
+    for note in notes {
+        let x = overview.left() + overview.width() * (note.ms as f64 / total) as f32;
+        painter.line_segment(
+            [pos2(x, overview.top()), pos2(x, overview.bottom())],
+            Stroke::new(
+                t::SPACE_2,
+                if note.open {
+                    t::note()
+                } else {
+                    t::note().gamma_multiply(0.45)
+                },
+            ),
+        );
+    }
+    let visible = Rect::from_min_max(
+        pos2(
+            overview.left() + overview.width() * (view.start / total) as f32,
+            overview.top(),
+        ),
+        pos2(
+            overview.left() + overview.width() * (view.end / total) as f32,
+            overview.bottom(),
+        ),
+    );
+    painter.rect_stroke(
+        visible,
+        1.0,
+        Stroke::new(t::SPACE_2, t::text_primary()),
+        StrokeKind::Inside,
+    );
+
+    let ruler = Rect::from_min_size(
+        pos2(content.left(), overview.bottom() + t::SPACE_2),
+        vec2(content.width(), t::TIMELINE_RULER_HEIGHT),
+    );
+    let width = (view.end - view.start).max(1.0);
+    let x_at = |ms: f64| ruler.left() + ruler.width() * ((ms - view.start) / width) as f32;
+    let step = [
+        1000.0, 2000.0, 5000.0, 10000.0, 15000.0, 30000.0, 60000.0, 120000.0, 300000.0, 600000.0,
+        1800000.0, 3600000.0,
+    ]
+    .into_iter()
+    .find(|step| width / step <= 8.0)
+    .unwrap_or(width / 8.0);
+    let mut tick = (view.start / step).ceil() * step;
+    while tick <= view.end {
+        let x = x_at(tick);
+        view::line(
+            ui,
+            Rect::from_min_size(pos2(x, ruler.top()), vec2(54.0, ruler.height())),
+            &view::duration(tick as u64),
+            t::mono(t::RULER_TICK),
+            t::text_subtle(),
+        );
+        tick += step;
+    }
+
+    let wave = Rect::from_min_size(
+        pos2(content.left(), ruler.bottom()),
+        vec2(content.width(), t::DOCK_WAVE_HEIGHT),
+    );
+    painter.rect_filled(wave, 0.0, t::bg_surface());
+    let count = (wave.width() * ui.pixels_per_point()).round().max(1.0) as usize;
+    let generation = waveforms.map_or(0, Waveforms::generation);
+    let cache_id = ui.id().with((
+        "dock-envelope",
+        view.start.round() as u64,
+        view.end.round() as u64,
+        count,
+        generation,
+    ));
+    let columns = if let Some(columns) =
+        ui.data(|data| data.get_temp::<Arc<Vec<waveform::EpisodeColumn>>>(cache_id))
+    {
+        columns
+    } else {
+        let placements = episode
+            .turns
+            .iter()
+            .enumerate()
+            .filter_map(|(index, turn)| {
+                Some((index, turn.start_ms, turn.end_ms, waveforms?.get(index)?))
+            })
+            .collect::<Vec<_>>();
+        let columns = Arc::new(waveform::episode_columns(
+            &placements,
+            view.start,
+            view.end,
+            count,
+        ));
+        ui.data_mut(|data| data.insert_temp(cache_id, Arc::clone(&columns)));
+        columns
+    };
+    // With nothing playing the playhead rests at the selected turn.
+    let playhead_ms = playing
+        .map(|(_, ms)| ms)
+        .or_else(|| Some(episode.turns.get(selected?)?.start_ms));
+    waveform::paint_solid(
+        &painter.with_clip_rect(wave),
+        &columns,
+        wave,
+        1.0 / ui.pixels_per_point(),
+        |column, x| {
+            let speaker = columns[column]
+                .turn
+                .and_then(|turn| episode.turns.get(turn))
+                .map(|turn| t::speaker_colour(episode.speakers[turn.speaker_idx].colour_idx))
+                .unwrap_or_else(t::text_subtle);
+            if playhead_ms.is_some_and(|ms| x <= x_at(ms as f64)) {
+                speaker
+            } else {
+                speaker.gamma_multiply(0.42)
+            }
+        },
+    );
+    let wave_response = ui.interact(wave, ui.id().with("dock_waveform"), Sense::click_and_drag());
+    if (wave_response.clicked() || wave_response.dragged())
+        && let Some(pointer) = wave_response.interact_pointer_pos()
+    {
+        action.seek_ms = Some(
+            (view.start + f64::from((pointer.x - wave.left()) / wave.width()) * width)
+                .clamp(0.0, total) as u64,
+        );
+    }
+    for note in notes
+        .iter()
+        .filter(|note| note.ms as f64 >= view.start && note.ms as f64 <= view.end)
+    {
+        let x = x_at(note.ms as f64);
+        let colour = if note.open {
+            t::note()
+        } else {
+            t::note().gamma_multiply(0.45)
+        };
+        painter.line_segment(
+            [pos2(x, wave.top()), pos2(x, wave.top() + 11.0)],
+            Stroke::new(t::SPACE_2, colour),
+        );
+        painter.circle_filled(pos2(x, wave.top() + 3.0), 3.0, colour);
+    }
+    if let Some(ms) = playhead_ms.filter(|ms| *ms as f64 >= view.start && *ms as f64 <= view.end) {
+        let x = x_at(ms as f64);
+        painter.line_segment(
+            [pos2(x, wave.top()), pos2(x, wave.bottom())],
+            Stroke::new(t::SPACE_2, t::text_primary()),
+        );
+    }
+
+    let blocks = Rect::from_min_max(
+        pos2(content.left(), wave.bottom() + t::SPACE_4),
+        content.right_bottom(),
+    );
+    for (index, turn) in
+        episode.turns.iter().enumerate().filter(|(_, turn)| {
+            turn.end_ms as f64 > view.start && (turn.start_ms as f64) < view.end
+        })
+    {
+        let block = Rect::from_min_max(
+            pos2(x_at(turn.start_ms as f64).max(blocks.left()), blocks.top()),
+            pos2(
+                x_at(turn.end_ms as f64).min(blocks.right()),
+                blocks.bottom(),
+            ),
+        );
+        if block.width() <= 1.0 {
+            continue;
+        }
+        let active = selected == Some(index)
+            || playing.is_some_and(|(turn, _)| turn == index)
+            || progress.is_some_and(|progress| progress.current == Some(turn.index));
+        let failed = turn.verification == VerificationState::Failed;
+        // Turns outside the search or filter, or not rendered yet, step back.
+        let pending = progress.is_some_and(|p| !p.completed.contains(&turn.index))
+            && turn.verification == VerificationState::MissingAudio;
+        let opacity = if matches.get(index) != Some(&false) && !pending {
+            1.0
+        } else {
+            t::OPACITY_DISABLED
+        };
+        let colour = t::speaker_colour(episode.speakers[turn.speaker_idx].colour_idx)
+            .gamma_multiply(opacity);
+        painter.rect_filled(
+            block,
+            t::RADIUS_SEGMENT,
+            if active {
+                if failed {
+                    t::bg_danger()
+                } else {
+                    t::bg_selected()
+                }
+            } else {
+                t::bg_window()
+            },
+        );
+        let stroke = if failed {
+            t::status_failed().gamma_multiply(opacity)
+        } else if active {
+            t::accent()
+        } else {
+            colour
+        };
+        painter.rect_stroke(
+            block,
+            t::RADIUS_SEGMENT,
+            Stroke::new(if active { 2.0 } else { 1.0 }, stroke),
+            StrokeKind::Inside,
+        );
+        if edited.contains(&index) {
+            let mut x = block.left() + 2.0;
+            while x < block.right() {
+                painter.line_segment(
+                    [
+                        pos2(x, block.top()),
+                        pos2((x + 3.0).min(block.right()), block.top()),
+                    ],
+                    Stroke::new(1.0, t::status_warning()),
+                );
+                x += 6.0;
+            }
+        }
+        if block.width() > 24.0 {
+            view::line(
+                ui,
+                block.shrink(4.0),
+                &turn.index.to_string(),
+                t::mono(t::RULER_TICK),
+                if active { t::text_primary() } else { colour },
+            );
+        }
+        let response = ui
+            .interact(block, ui.id().with(("dock_turn", index)), Sense::click())
+            .on_hover_text(format!(
+                "Turn {:03} · {}\n{} → {}\n{}",
+                turn.index,
+                episode.speakers[turn.speaker_idx].name,
+                view::time(turn.start_ms),
+                view::time(turn.end_ms),
+                turn.first_words
+            ));
+        let script_index = if editing.k.script_view {
+            editing
+                .k
+                .rendered_rows
+                .iter()
+                .position(|row| *row == Some(index))
+        } else {
+            Some(index)
+        };
+        if let Some(script_index) = script_index {
+            crate::phase_k::open_row_menu(&response, editing, script_index, true, false);
+        } else {
+            response.context_menu(|ui| {
+                ui.label("This rendered turn is absent from the script");
+            });
+        }
+        if response.clicked() || response.double_clicked() {
+            action.clicked = Some((index, response.double_clicked()));
+        }
+    }
+    action
 }
 
 /// Bar heights for one turn. Recomputed only when the column count or the

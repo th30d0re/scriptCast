@@ -60,7 +60,7 @@ pub fn plan_files(p: &Preset, e: &Episode) -> Result<Vec<PlannedFile>, String> {
     let mut paths = vec![];
     if matches!(p, Preset::Verify) {
         paths.push(e.dir.join("stress.json"));
-    } else if matches!(p, Preset::ReadAlong) {
+    } else if matches!(p, Preset::ReadAlong | Preset::ReadAlongTurns(_)) {
         paths.push(e.dir.join("word_timings.json"));
     } else if matches!(p, Preset::ClipTranscripts) {
         paths.push(e.dir.join("clip_transcripts.json"));

@@ -5,7 +5,6 @@ use crate::{
     inspector::InspectorMode,
     tag_editor,
 };
-use eframe::egui::{self, Ui};
 use crate::{
     checkpoint::Checkpoint,
     retime,
@@ -13,6 +12,7 @@ use crate::{
     structure::{EditOp, Registry, archive_ready},
     tags, theme as t,
 };
+use eframe::egui::{self, Ui};
 use std::sync::mpsc::{self, Receiver};
 
 #[derive(Clone, Debug)]
@@ -100,13 +100,13 @@ fn displayed(editing: &editing::Editing, index: usize) -> (usize, String) {
 
 fn menu_row(ui: &mut Ui, label: &str, shortcut: &str, enabled: bool, danger: bool) -> bool {
     let text = if danger {
-        t::text(label, t::BODY, t::STATUS_FAILED)
+        t::text(label, t::BODY, t::status_failed())
     } else {
-        t::text(label, t::BODY, t::TEXT_PRIMARY)
+        t::text(label, t::BODY, t::text_primary())
     };
     ui.add_enabled(
         enabled,
-        egui::Button::new(text).shortcut_text(t::text(shortcut, t::CAPTION, t::TEXT_MUTED)),
+        egui::Button::new(text).shortcut_text(t::text(shortcut, t::CAPTION, t::text_muted())),
     )
     .clicked()
 }
@@ -129,6 +129,35 @@ pub fn open_row_menu(
     });
 }
 
+/// Transcript row context menu with the audio-specific human hearing action.
+pub fn open_row_menu_with_heard(
+    response: &egui::Response,
+    editing: &mut editing::Editing,
+    index: usize,
+    enabled: bool,
+    capture: bool,
+    has_audio: bool,
+) -> bool {
+    let mut heard = false;
+    let mut popup = egui::Popup::context_menu(response).width(t::CONTEXT_MENU_WIDTH);
+    if capture {
+        popup = popup.at_position(response.rect.left_bottom()).open(true);
+    }
+    popup.show(|ui| {
+        ui.set_min_width(t::CONTEXT_MENU_WIDTH);
+        if ui
+            .add_enabled(has_audio && enabled, egui::Button::new("I heard…"))
+            .clicked()
+        {
+            heard = true;
+            egui::Popup::close_id(ui.ctx(), response.id);
+        }
+        ui.separator();
+        menu(ui, editing, index, enabled);
+    });
+    heard
+}
+
 pub fn menu(ui: &mut Ui, editing: &mut editing::Editing, index: usize, enabled: bool) {
     let count = editing.turns.as_ref().map_or(0, |s| s.turns.len());
     let enabled = enabled
@@ -141,7 +170,7 @@ pub fn menu(ui: &mut Ui, editing: &mut editing::Editing, index: usize, enabled: 
     ui.label(t::text(
         format!("TURN {number:03} · {}", name.to_uppercase()),
         t::CAPTION,
-        t::TEXT_MUTED,
+        t::text_muted(),
     ));
     ui.separator();
     let blocked = (!enabled).then_some("Finish the current edit first");
@@ -293,10 +322,10 @@ pub fn new_editor(ui: &mut Ui, editing: &mut editing::Editing, panel: bool) {
         (None, None) => "New turn".into(),
     };
     if panel {
-        ui.label(t::text(&place, t::CAPTION, t::TEXT_MUTED));
-        ui.label(t::text("SPEAKER", t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text(&place, t::CAPTION, t::text_muted()));
+        ui.label(t::text("SPEAKER", t::CAPTION, t::text_muted()));
     } else {
-        ui.label(t::text(&place, t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text(&place, t::CAPTION, t::text_muted()));
     }
     let speaker = editing
         .registry
@@ -322,7 +351,7 @@ pub fn new_editor(ui: &mut Ui, editing: &mut editing::Editing, panel: bool) {
             }
         });
     if panel {
-        ui.label(t::text("TIME · EDITABLE", t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text("TIME · EDITABLE", t::CAPTION, t::text_muted()));
     }
     ui.add(
         egui::TextEdit::singleline(&mut draft.timestamp)
@@ -356,11 +385,11 @@ pub fn new_editor(ui: &mut Ui, editing: &mut editing::Editing, panel: bool) {
         ui.label(t::text(
             "Clip required · no free text",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
     } else {
         if panel {
-            ui.label(t::text("TRANSCRIPT", t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text("TRANSCRIPT", t::CAPTION, t::text_muted()));
         }
         let placeholder = format!(
             "Write what {} says…",
@@ -399,7 +428,7 @@ pub fn new_editor(ui: &mut Ui, editing: &mut editing::Editing, panel: bool) {
             ui.label(t::text(
                 format!("{} renders with {}.", speaker.name, speaker.engine),
                 t::CAPTION,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
         }
     }
@@ -433,7 +462,7 @@ pub fn script_table(
         ui.label(t::text(
             "Script turns · audio unchanged",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
         for index in 0..=turns.len() {
             if mode == EditMode::Row
@@ -444,7 +473,7 @@ pub fn script_table(
                     .is_some_and(|d| d.position == index)
             {
                 egui::Frame::new()
-                    .fill(t::BG_SELECTED)
+                    .fill(t::bg_selected())
                     .inner_margin(t::SPACE_8)
                     .show(ui, |ui| new_editor(ui, editing, false));
             }
@@ -610,14 +639,7 @@ impl Browser {
                 MenuAction::Stress(index) => self.start_stress_check(index),
                 MenuAction::Stutter(index) => self.start_stutter_check(index),
                 MenuAction::Regenerate(index) => {
-                    let mut rows = self
-                        .editing
-                        .markers(self.episode.as_ref().map_or(0, |e| e.turns.len()))
-                        .unwrap_or_default();
-                    if !rows.contains(&index) {
-                        rows.push(index);
-                    }
-                    self.request_regenerate_edited(rows, ctx);
+                    self.request_regenerate_edited(vec![index], ctx);
                 }
                 MenuAction::Delete(index) => {
                     let rendered_index = if self.editing.k.script_view {
@@ -741,7 +763,7 @@ impl Browser {
                     self.editing.k.delete = None;
                 }
                 if ui
-                    .button(t::text("Delete turn", t::BODY, t::STATUS_FAILED))
+                    .button(t::text("Delete turn", t::BODY, t::status_failed()))
                     .clicked()
                 {
                     self.editing.k.delete = None;
@@ -958,7 +980,7 @@ impl Browser {
                     ui.label(t::text(
                         format!("{}: {} {}", p.index + 1, p.tag, p.message),
                         t::CAPTION,
-                        t::STATUS_FAILED,
+                        t::status_failed(),
                     ));
                 }
             }

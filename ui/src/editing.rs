@@ -1,12 +1,12 @@
 //! Shared transcript draft, worker lifecycle and views for both editing locations.
 use crate::{Browser, inspector::InspectorMode};
-use eframe::egui::{self, Ui};
 use crate::{
     checkpoint::Checkpoint,
     runner::Preset,
     script::{self, Changes, ScriptTurn, ScriptTurns},
     theme as t,
 };
+use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, Receiver};
 
@@ -125,8 +125,7 @@ impl Editing {
     /// never enabled for a click that would do nothing.
     pub fn save_blocker(&self) -> Option<&str> {
         let turn = self.draft.as_ref()?.turn;
-        if self.loading() || self.loaded_sha256.is_none() || self.script_turn(turn).is_none()
-        {
+        if self.loading() || self.loaded_sha256.is_none() || self.script_turn(turn).is_none() {
             return Some(self.unavailable());
         }
         None
@@ -226,7 +225,7 @@ pub fn mode_toggle(ui: &mut Ui, mode: &mut EditMode) -> egui::Response {
     ui.painter()
         .rect_filled(rect, t::RADIUS_CONTROL, t::accent());
     let title = rect.shrink2(egui::vec2(t::SPACE_8, 0.0));
-    crate::view::line(ui, title, label, t::bold(t::BUTTON), t::ON_ACCENT);
+    crate::view::line(ui, title, label, t::bold(t::BUTTON), t::on_accent());
     let pill = egui::Rect::from_min_max(
         egui::pos2(
             rect.right() - pill_width - t::SPACE_8,
@@ -235,7 +234,7 @@ pub fn mode_toggle(ui: &mut Ui, mode: &mut EditMode) -> egui::Response {
         rect.right_bottom() - egui::vec2(t::SPACE_8, t::SPACE_4),
     );
     ui.painter()
-        .rect_filled(pill, t::READ_ALONG_RADIUS, t::BG_WINDOW);
+        .rect_filled(pill, t::READ_ALONG_RADIUS, t::bg_window());
     crate::view::line(
         ui,
         pill.shrink2(egui::vec2(t::SPACE_8, 0.0)),
@@ -323,11 +322,15 @@ fn inline_save_buttons(
         (label, Action::Save, true, save_enabled),
     ] {
         let button = egui::Button::new(t::heading(text, t::SECONDARY).color(if primary {
-            t::ON_ACCENT
+            t::on_accent()
         } else {
-            t::TEXT_PRIMARY
+            t::text_primary()
         }))
-        .fill(if primary { t::accent() } else { t::BG_CONTROL })
+        .fill(if primary {
+            t::accent()
+        } else {
+            t::bg_control()
+        })
         .corner_radius(t::RADIUS_CONTROL as u8)
         .min_size(egui::vec2(0.0, t::INLINE_BUTTON_HEIGHT));
         let response = ui.add_enabled(allowed, button);
@@ -386,7 +389,7 @@ pub fn inline_editor(
         }
     });
     if script::clip_id(&draft.original).is_some() {
-        ui.label(t::text(CLIP_FOOTNOTE, t::CAPTION, t::TEXT_SUBTLE));
+        ui.label(t::text(CLIP_FOOTNOTE, t::CAPTION, t::text_subtle()));
     }
     action
 }
@@ -452,13 +455,13 @@ pub fn editor(
                 egui::Image::new(t::icon("circle-alert-14-danger"))
                     .fit_to_exact_size(egui::Vec2::splat(t::SPACE_14)),
             );
-            ui.label(t::text("Unsaved draft", t::SECONDARY, t::STATUS_FAILED));
+            ui.label(t::text("Unsaved draft", t::SECONDARY, t::status_failed()));
         });
     }
     let clip = script::clip_id(&draft.original).is_some();
     let footnote = if clip { CLIP_FOOTNOTE } else { FOOTNOTE };
     if row {
-        ui.label(t::text(footnote, t::CAPTION, t::TEXT_SUBTLE));
+        ui.label(t::text(footnote, t::CAPTION, t::text_subtle()));
     }
     if clip {
         let can_use = enabled && !busy && ensemble.is_some_and(|t| !t.trim().is_empty());
@@ -485,7 +488,7 @@ pub fn editor(
             .or(action);
         });
     } else {
-        ui.label(t::text(footnote, t::CAPTION, t::TEXT_SUBTLE));
+        ui.label(t::text(footnote, t::CAPTION, t::text_subtle()));
     }
     action
 }
@@ -548,10 +551,7 @@ impl Browser {
         } else {
             draft.original.clone()
         };
-        match crate::clip_transcripts::use_ensemble_transcript(
-            &source,
-            &clip.ensemble_text(),
-        ) {
+        match crate::clip_transcripts::use_ensemble_transcript(&source, &clip.ensemble_text()) {
             Ok(text) => {
                 draft.text = text;
                 self.editing.notice = Some("Draft updated from ensemble transcript.".into());
@@ -763,7 +763,7 @@ impl Browser {
             ui.label(t::text(
                 "This turn has an unsaved draft.",
                 t::BODY,
-                t::TEXT_PRIMARY,
+                t::text_primary(),
             ));
             ui.horizontal(|ui| {
                 keep = t::primary_button(ui, "Keep editing", None, true).clicked();
@@ -785,11 +785,7 @@ impl Browser {
 }
 
 impl Browser {
-    pub(crate) fn save_replacements(
-        &mut self,
-        plan: crate::find::Plan,
-        ctx: &egui::Context,
-    ) {
+    pub(crate) fn save_replacements(&mut self, plan: crate::find::Plan, ctx: &egui::Context) {
         if self.editing.draft.is_some() {
             self.editing.notice = Some("Save or cancel the open edit first".into());
             return;
@@ -839,8 +835,8 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Preferences, Transport};
     use crate::episode::Episode;
+    use crate::{Preferences, Transport};
     use std::path::PathBuf;
 
     fn loaded() -> Editing {

@@ -1,9 +1,9 @@
 //! Measured read-along text, painted inside the table's virtual items.
-use eframe::egui::{self, Rect, Ui, pos2, vec2};
 use crate::{
     not_heard, theme as t,
     word_timings::{Word, current_word},
 };
+use eframe::egui::{self, Rect, Ui, pos2, vec2};
 use std::{ops::Range, sync::Arc};
 
 /// Match the timing generator's ASCII alphanumeric normalisation, in script order.
@@ -187,11 +187,14 @@ impl Transcript {
             _ => Vec::new(),
         };
         let style = style.filter(|_| !merged.is_empty());
-        let normal = egui::TextFormat::simple(t::font(t::BODY), t::TEXT_PRIMARY);
-        let active_fmt = egui::TextFormat::simple(t::bold(t::BODY), t::ON_ACCENT);
-        let not_heard_inline = egui::TextFormat::simple(t::bold(t::BODY), t::STATUS_FAILED);
-        let not_heard_pill = egui::TextFormat::simple(t::bold(t::BODY), t::ON_DANGER);
-        let label_fmt = egui::TextFormat::simple(t::font(t::NOT_HEARD_LABEL), t::ON_DANGER);
+        let normal = egui::TextFormat::simple(t::font(t::BODY), t::text_primary());
+        // The word being spoken is bold accent-coloured text; words already spoken keep the
+        // normal colour and words still to come are dimmed. No filled pill.
+        let active_fmt = egui::TextFormat::simple(t::bold(t::BODY), t::read_along_word());
+        let upcoming = egui::TextFormat::simple(t::font(t::BODY), t::text_muted());
+        let not_heard_inline = egui::TextFormat::simple(t::bold(t::BODY), t::status_failed());
+        let not_heard_pill = egui::TextFormat::simple(t::bold(t::BODY), t::on_danger());
+        let label_fmt = egui::TextFormat::simple(t::font(t::NOT_HEARD_LABEL), t::on_danger());
 
         let mut job = egui::text::LayoutJob::default();
         let mut job_chars = 0usize;
@@ -224,17 +227,10 @@ impl Transcript {
                                 &mut job,
                                 &mut job_chars,
                                 &text[s..e],
-                                t::READ_ALONG_PAD_X,
+                                0.0,
                                 active_fmt.clone(),
                             );
-                            let tail = append_section(
-                                &mut job,
-                                &mut job_chars,
-                                "\u{2009}",
-                                t::READ_ALONG_PAD_X,
-                                active_fmt.clone(),
-                            );
-                            accent_job.push(range.start..tail.end);
+                            accent_job.push(range);
                         } else {
                             let range = append_section(
                                 &mut job,
@@ -287,17 +283,10 @@ impl Transcript {
                         &mut job,
                         &mut job_chars,
                         slice,
-                        t::READ_ALONG_PAD_X,
+                        0.0,
                         active_fmt.clone(),
                     );
-                    let tail = append_section(
-                        &mut job,
-                        &mut job_chars,
-                        "\u{2009}",
-                        t::READ_ALONG_PAD_X,
-                        active_fmt.clone(),
-                    );
-                    accent_job.push(range.start..tail.end);
+                    accent_job.push(range);
                 }
                 (SpanKind::NotHeard, Some(NotHeardStyle::Inline)) => {
                     append_section(
@@ -309,7 +298,9 @@ impl Transcript {
                     );
                 }
                 _ => {
-                    append_section(&mut job, &mut job_chars, slice, 0.0, normal.clone());
+                    let after = active.as_ref().is_some_and(|a| start >= a.end);
+                    let format = if after { &upcoming } else { &normal };
+                    append_section(&mut job, &mut job_chars, slice, 0.0, format.clone());
                 }
             }
             i += 1;
@@ -338,7 +329,7 @@ impl Transcript {
                 let line = not_heard::summary_line(text, &merged, t::NOT_HEARD_SUMMARY_MAX);
                 Some(
                     ui.painter()
-                        .layout_no_wrap(line, t::font(t::SECONDARY), t::STATUS_FAILED),
+                        .layout_no_wrap(line, t::font(t::SECONDARY), t::status_failed()),
                 )
             }
             _ => None,
@@ -376,25 +367,17 @@ impl Transcript {
     pub fn paint(&self, ui: &Ui, rect: Rect) {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let origin = pos2(rect.left(), rect.top() + t::SPACE_4);
-        // Danger under accent so the read-along pill wins on overlap.
-        for (pill, _) in self.pills.iter().filter(|(_, k)| *k == PillKind::Danger) {
+                for (pill, _) in self.pills.iter().filter(|(_, k)| *k == PillKind::Danger) {
             painter.rect_filled(
                 pill.translate(origin.to_vec2()),
                 t::READ_ALONG_RADIUS,
-                t::DANGER_PILL,
+                t::danger_pill(),
             );
         }
-        for (pill, _) in self.pills.iter().filter(|(_, k)| *k == PillKind::Accent) {
-            painter.rect_filled(
-                pill.translate(origin.to_vec2()),
-                t::READ_ALONG_RADIUS,
-                t::accent(),
-            );
-        }
-        painter.galley(origin, self.galley.clone(), t::TEXT_PRIMARY);
+        painter.galley(origin, self.galley.clone(), t::text_primary());
         if let Some(summary) = &self.summary {
             let y = origin.y + self.galley.size().y + t::SPACE_4;
-            painter.galley(pos2(origin.x, y), summary.clone(), t::STATUS_FAILED);
+            painter.galley(pos2(origin.x, y), summary.clone(), t::status_failed());
         }
     }
 }
@@ -436,14 +419,15 @@ mod tests {
             None
         );
         assert_eq!(
-            word_mapping(
-                "Hello world.\n<!-- [editorial] -->",
-                &words("Hello world.")
-            ),
+            word_mapping("Hello world.\n<!-- [editorial] -->", &words("Hello world.")),
             Some(vec![0..5, 6..12])
         );
         assert_eq!(
-            active_range("Hello world.\n<!-- [editorial] -->", &words("Hello world."), 150),
+            active_range(
+                "Hello world.\n<!-- [editorial] -->",
+                &words("Hello world."),
+                150
+            ),
             Some(6..12)
         );
     }

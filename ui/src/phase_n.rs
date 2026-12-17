@@ -23,15 +23,15 @@ fn panel(ui: &mut Ui, id: &str, rect: Rect) -> Ui {
     ui.painter().rect(
         rect,
         t::RADIUS_CARD,
-        t::BG_SURFACE,
-        Stroke::new(t::BORDER, t::BORDER_DEFAULT),
+        t::bg_surface(),
+        Stroke::new(t::BORDER, t::border_default()),
         StrokeKind::Inside,
     );
     view::region(
         ui,
         id,
         view::inset(rect, t::SPACE_16, t::SPACE_12),
-        t::BG_SURFACE,
+        t::bg_surface(),
     )
 }
 
@@ -74,7 +74,7 @@ fn after_word_job(pattern: &str, body: &str) -> egui::text::LayoutJob {
         0.0,
         egui::TextFormat {
             font_id: t::font(t::CAPTION),
-            color: t::TEXT_MUTED,
+            color: t::text_muted(),
             ..Default::default()
         },
     );
@@ -87,7 +87,7 @@ fn after_word_job(pattern: &str, body: &str) -> egui::text::LayoutJob {
                 0.0,
                 egui::TextFormat {
                     font_id: t::font(t::CAPTION),
-                    color: t::TEXT_MUTED,
+                    color: t::text_muted(),
                     ..Default::default()
                 },
             );
@@ -99,7 +99,7 @@ fn after_word_job(pattern: &str, body: &str) -> egui::text::LayoutJob {
                     0.0,
                     egui::TextFormat {
                         font_id: t::font(t::CAPTION),
-                        color: t::TEXT_MUTED,
+                        color: t::text_muted(),
                         ..Default::default()
                     },
                 );
@@ -112,7 +112,7 @@ fn after_word_job(pattern: &str, body: &str) -> egui::text::LayoutJob {
                     color: if start + index == hit {
                         t::accent()
                     } else {
-                        t::TEXT_MUTED
+                        t::text_muted()
                     },
                     ..Default::default()
                 },
@@ -124,7 +124,7 @@ fn after_word_job(pattern: &str, body: &str) -> egui::text::LayoutJob {
                 0.0,
                 egui::TextFormat {
                     font_id: t::font(t::CAPTION),
-                    color: t::TEXT_MUTED,
+                    color: t::text_muted(),
                     ..Default::default()
                 },
             );
@@ -135,7 +135,7 @@ fn after_word_job(pattern: &str, body: &str) -> egui::text::LayoutJob {
             0.0,
             egui::TextFormat {
                 font_id: t::mono(t::CAPTION),
-                color: t::TEXT_MUTED,
+                color: t::text_muted(),
                 ..Default::default()
             },
         );
@@ -197,7 +197,7 @@ impl Browser {
         row.label(t::heading("scriptCast", t::BRAND));
         let (divider, _) =
             row.allocate_exact_size(vec2(t::BORDER, t::BUTTON_HEIGHT), Sense::hover());
-        row.painter().rect_filled(divider, 0.0, t::BORDER_DEFAULT);
+        row.painter().rect_filled(divider, 0.0, t::border_default());
         if let Some(episode) = &self.episode {
             let project = episode.project_root.as_ref();
             let name = project
@@ -207,7 +207,7 @@ impl Browser {
             let root = project.map(|p| p.display().to_string()).unwrap_or_default();
             row.vertical(|ui| {
                 ui.label(t::heading(name, t::TEXT_14));
-                ui.label(t::text(root, t::CAPTION, t::TEXT_MUTED));
+                ui.label(t::text(root, t::CAPTION, t::text_muted()));
             });
         }
         let rest = row.available_rect_before_wrap();
@@ -235,7 +235,7 @@ impl Browser {
                 episode.manifest.episode_id
             ),
             t::mono(t::CAPTION),
-            t::TEXT_MUTED,
+            t::text_muted(),
         );
         let wave = Rect::from_min_max(
             rect.min + vec2(t::SPACE_16, 30.0),
@@ -270,7 +270,7 @@ impl Browser {
                     slot.height() * 0.45,
                     1.0,
                     ui.ctx().pixels_per_point(),
-                    |_| t::BG_CONTROL,
+                    |_| t::bg_control(),
                 );
             }
         }
@@ -279,7 +279,7 @@ impl Browser {
             if let Some((index, _)) = matched_turn(overlay.selector(), &bodies) {
                 let x = wave.left() + wave.width() * index as f32 / count as f32;
                 ui.painter()
-                    .circle_filled(pos2(x, wave.top() + 8.0), 4.0, t::STATUS_WARNING);
+                    .circle_filled(pos2(x, wave.top() + 8.0), 4.0, t::status_warning());
             }
         }
     }
@@ -287,11 +287,11 @@ impl Browser {
     pub(crate) fn mix_screen(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, t::BG_WINDOW);
+        ui.painter().rect_filled(rect, 0.0, t::bg_window());
         let header = Rect::from_min_size(rect.min, vec2(rect.width(), t::EPISODE_HEADER_HEIGHT));
         let footer = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 56.0), rect.max);
         let body = Rect::from_min_max(header.left_bottom(), footer.right_top());
-        self.mix_header(&mut view::region(ui, "mix_header", header, t::BG_SURFACE));
+        self.mix_header(&mut view::region(ui, "mix_header", header, t::bg_surface()));
         let loud =
             Rect::from_min_size(body.min + vec2(16.0, 12.0), vec2(body.width() - 32.0, 72.0));
         let mut loud_ui = panel(ui, "mix_loudness", loud);
@@ -302,7 +302,7 @@ impl Browser {
                 ("True peak", "—"),
                 ("Target", "−16 LUFS"),
             ]) {
-                col.label(t::text(label, t::CAPTION, t::TEXT_MUTED));
+                col.label(t::text(label, t::CAPTION, t::text_muted()));
                 col.label(t::heading(value, t::TEXT_14));
             }
         });
@@ -345,16 +345,16 @@ impl Browser {
                     .and_then(|(i, body)| mix::unmatched_word_error(overlay, *i, body));
                 let frame = egui::Frame::new()
                     .fill(if failure.is_some() {
-                        t::BG_DANGER_ROW
+                        t::bg_danger_row()
                     } else {
-                        t::BG_RAISED
+                        t::bg_raised()
                     })
                     .stroke(Stroke::new(
                         t::BORDER,
                         if failure.is_some() {
-                            t::STATUS_FAILED
+                            t::status_failed()
                         } else {
-                            t::BORDER_DEFAULT
+                            t::border_default()
                         },
                     ))
                     .corner_radius(t::RADIUS_CARD as u8)
@@ -369,7 +369,7 @@ impl Browser {
                         });
                     });
                     if let Some(error) = failure {
-                        ui.label(t::text(error, t::BODY, t::STATUS_FAILED));
+                        ui.label(t::text(error, t::BODY, t::status_failed()));
                     } else {
                         ui.label(t::text(
                             format!(
@@ -377,7 +377,7 @@ impl Browser {
                                 overlay.selector().unwrap_or("missing selector")
                             ),
                             t::BODY,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                         if let Some((_, body)) = &matched {
                             ui.label(after_word_job(&overlay.after_word, body));
@@ -385,14 +385,14 @@ impl Browser {
                         ui.label(t::text(
                             format!("Delay  {} ms", overlay.delay_ms),
                             t::CAPTION,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                     }
                     ui.horizontal(|ui| {
                         ui.label(t::text(
                             format!("Gain  {:.0} dB", overlay.gain_db),
                             t::BODY,
-                            t::TEXT_PRIMARY,
+                            t::text_primary(),
                         ));
                         ui.add(
                             egui::Slider::new(
@@ -408,7 +408,11 @@ impl Browser {
                 }
             }
             if self.mix.draft.overlays.is_empty() {
-                ui.label(t::text("No overlays in mix.yaml.", t::BODY, t::TEXT_MUTED));
+                ui.label(t::text(
+                    "No overlays in mix.yaml.",
+                    t::BODY,
+                    t::text_muted(),
+                ));
             }
         });
         let mut gain_ui = panel(ui, "mix_gains", gains);
@@ -419,12 +423,12 @@ impl Browser {
                     ui.label(t::text(
                         gain.selector().unwrap_or("Turn"),
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                     ui.label(t::text(
                         format!("{:+.1} dB", gain.gain_db),
                         t::BODY,
-                        t::TEXT_PRIMARY,
+                        t::text_primary(),
                     ));
                     ui.add(
                         egui::Slider::new(
@@ -470,10 +474,10 @@ impl Browser {
             render.label(t::text(
                 "Recognised words are missing.",
                 t::CAPTION,
-                t::STATUS_FAILED,
+                t::status_failed(),
             ));
         } else if !can_render {
-            render.label(t::text(disabled_reason, t::CAPTION, t::STATUS_FAILED));
+            render.label(t::text(disabled_reason, t::CAPTION, t::status_failed()));
         }
         render.add(
             egui::ProgressBar::new(self.render_progress().map_or(0.0, |p| {
@@ -487,14 +491,14 @@ impl Browser {
         );
         if let Some(episode) = &self.episode {
             let mixed = mix::mixed_path(&episode.dir, &episode.manifest.episode_id);
-            render.label(t::text("Output", t::CAPTION, t::TEXT_MUTED));
+            render.label(t::text("Output", t::CAPTION, t::text_muted()));
             render.label(
                 egui::RichText::new(mixed.file_name().unwrap_or_default().to_string_lossy())
                     .font(t::mono(t::BODY))
-                    .color(t::TEXT_PRIMARY),
+                    .color(t::text_primary()),
             );
             render.add_space(t::SPACE_12);
-            render.label(t::text("A/B", t::CAPTION, t::TEXT_MUTED));
+            render.label(t::text("A/B", t::CAPTION, t::text_muted()));
             render.horizontal(|ui| {
                 if ui
                     .selectable_label(!self.mix.ab_mixed, "Stitched")
@@ -539,7 +543,7 @@ impl Browser {
                     clock(duration)
                 ),
                 t::BODY,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
             let mut frac = if duration > 0.0 {
                 position / duration
@@ -555,7 +559,7 @@ impl Browser {
             }
         }
         if let Some(error) = self.mix.error.as_ref().or(self.mix.notice.as_ref()) {
-            render.label(t::text(error, t::BODY, t::STATUS_FAILED));
+            render.label(t::text(error, t::BODY, t::status_failed()));
         }
         if let Some(index) = play_turn {
             self.select(index);
@@ -564,7 +568,7 @@ impl Browser {
         if let Some(path) = play {
             self.mix_play(path);
         }
-        let mut foot = view::region(ui, "mix_footer", footer, t::BG_SURFACE);
+        let mut foot = view::region(ui, "mix_footer", footer, t::bg_surface());
         view::rule(&foot, footer);
         let mut row = foot.new_child(
             UiBuilder::new()
@@ -603,7 +607,7 @@ impl Browser {
             status,
             "Placement follows the script text, so it survives re-timing. The stitched MP3 is never changed.",
             t::font(t::CAPTION),
-            t::TEXT_MUTED,
+            t::text_muted(),
         );
     }
 }

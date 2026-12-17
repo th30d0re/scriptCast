@@ -3,8 +3,8 @@
 //! through egui, so visual verification needs no macOS Screen Recording
 //! permission.
 
-use eframe::egui;
 use crate::theme as t;
+use eframe::egui;
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -38,7 +38,10 @@ Options:
   --install-sheet STATE  capture installer: idle, running, or failed
   --screenshot PATH  after the UI settles, save the window to PATH as PNG and exit
   --size WxH         inner window size in points (default: 1440x900)
-  --inspector MODE   selected, verification, or jobs
+  --inspector MODE   selected, verification, jobs, or notes
+  --note-composer    open a note composer at --select without saving
+  --transcribe-wav PATH
+                     transcribe a WAV through the same local Phonon-2 service and exit
   --confirm PRESET   show confirmation; never auto-confirm
   --run PRESET       run detect-changes, verify, read-along-timings,
                      clip-transcripts or second-opinion; capture after exit
@@ -126,6 +129,7 @@ pub struct Cli {
     pub help: bool,
     pub ai_sidebar: bool,
     pub inspector: Option<crate::inspector::InspectorMode>,
+    pub note_composer: bool,
     pub confirm: Option<String>,
     pub run: Option<String>,
     pub running_screenshot: Option<PathBuf>,
@@ -189,6 +193,7 @@ impl Cli {
             help: false,
             ai_sidebar: false,
             inspector: None,
+            note_composer: false,
             confirm: None,
             run: None,
             running_screenshot: None,
@@ -276,13 +281,14 @@ impl Cli {
                     cli.inspector = Some(
                         match args
                             .next()
-                            .ok_or("--inspector needs selected, verification or jobs")?
+                            .ok_or("--inspector needs selected, verification, jobs or notes")?
                             .to_string_lossy()
                             .as_ref()
                         {
                             "selected" => crate::inspector::InspectorMode::SelectedTurn,
                             "verification" => crate::inspector::InspectorMode::Verification,
                             "jobs" => crate::inspector::InspectorMode::Jobs,
+                            "notes" => crate::inspector::InspectorMode::Notes,
                             _ => return Err("Unknown inspector".into()),
                         },
                     );
@@ -296,6 +302,7 @@ impl Cli {
                     crate::runner::Preset::parse(&name, vec![])?;
                     cli.confirm = Some(name);
                 }
+                "--note-composer" => cli.note_composer = true,
                 "--run" => {
                     let name = args
                         .next()
@@ -397,20 +404,28 @@ impl Cli {
                         Some(args.next().ok_or("--outliers-fixture needs a path")?.into());
                 }
                 "--stage-plan" => {
-                    cli.stage_plan =
-                        Some(args.next().ok_or("--stage-plan needs a path")?.into());
+                    cli.stage_plan = Some(args.next().ok_or("--stage-plan needs a path")?.into());
                 }
                 "--install-sheet" => {
-                    let state = args.next().ok_or("--install-sheet needs idle, running, or failed")?;
-                    match state.to_string_lossy().as_ref() { "idle" | "running" | "failed" => cli.install_sheet = Some(state.to_string_lossy().into_owned()), _ => return Err("--install-sheet needs idle, running, or failed".into()) }
+                    let state = args
+                        .next()
+                        .ok_or("--install-sheet needs idle, running, or failed")?;
+                    match state.to_string_lossy().as_ref() {
+                        "idle" | "running" | "failed" => {
+                            cli.install_sheet = Some(state.to_string_lossy().into_owned())
+                        }
+                        _ => return Err("--install-sheet needs idle, running, or failed".into()),
+                    }
                 }
                 "--stage-stills" => {
-                    cli.stage_stills =
-                        Some(args.next().ok_or("--stage-stills needs a directory")?.into());
+                    cli.stage_stills = Some(
+                        args.next()
+                            .ok_or("--stage-stills needs a directory")?
+                            .into(),
+                    );
                 }
                 "--stage-queue" => {
-                    cli.stage_queue =
-                        Some(args.next().ok_or("--stage-queue needs a path")?.into());
+                    cli.stage_queue = Some(args.next().ok_or("--stage-queue needs a path")?.into());
                 }
                 "--raw-script" => cli.raw_script = true,
                 "--find" => {
@@ -528,6 +543,9 @@ impl Cli {
         }
         if cli.review_mode.is_some() && cli.review.is_none() {
             return Err("--review-mode needs --review".into());
+        }
+        if cli.note_composer && cli.select.is_none() {
+            return Err("--note-composer needs --select".into());
         }
         if cli.play && cli.select.is_none() {
             return Err("--play needs --select (there is no default turn to play)".into());
@@ -662,6 +680,7 @@ impl Capture {
 /// Print the failure and exit non-zero; a capture run must never hang.
 pub fn fail(message: &str) -> ! {
     eprintln!("scriptcast-ui: {message}");
+    crate::dictate::shutdown();
     std::process::exit(1);
 }
 
@@ -716,6 +735,13 @@ mod tests {
         let cli = parse(&["--settings"]).unwrap();
         assert!(cli.settings);
         assert!(!parse(&[] as &[&str]).unwrap().settings);
+    }
+    #[test]
+    fn notes_capture_flags_parse() {
+        let cli = parse(&["--inspector", "notes", "--select", "3", "--note-composer"]).unwrap();
+        assert_eq!(cli.inspector, Some(crate::inspector::InspectorMode::Notes));
+        assert!(cli.note_composer);
+        assert!(parse(&["--note-composer"]).is_err());
     }
     #[test]
     fn positional_episode_dir_still_works() {

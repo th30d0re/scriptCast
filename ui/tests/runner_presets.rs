@@ -13,6 +13,58 @@ use std::{
 fn noop_waker() -> Waker {
     std::sync::Arc::new(|| {})
 }
+
+#[test]
+fn partial_read_along_args_and_follow_up_decisions() {
+    let tmp = Scratch::new();
+    let e = tmp.fixture();
+    let preset = Preset::ReadAlongTurns(vec![1, 2, 3]);
+    std::fs::write(e.dir.join("word_timings.json"), "{}").unwrap();
+    let spec = JobSpec::from_preset(&preset, &e, &commands()).unwrap();
+    assert_eq!(
+        args(&spec),
+        [
+            e.dir.display().to_string(),
+            "--script".into(),
+            e.script_path.as_ref().unwrap().display().to_string(),
+            "--turns".into(),
+            "1-3".into()
+        ]
+    );
+    assert_eq!(spec.program.file_name().unwrap(), "scriptcast-word-timings");
+    assert_eq!(spec.overwrites, [e.dir.join("word_timings.json")]);
+    assert_eq!(preset.label(), "Read-along timings (3 turns)");
+    assert_eq!(
+        Preset::parse("read-along-turns", vec![1, 2, 3]).unwrap(),
+        preset
+    );
+    for source in [
+        Preset::RegenerateTurns(vec![1, 2, 3]),
+        Preset::Repair(Some(vec![1, 2, 3])),
+    ] {
+        assert_eq!(
+            follow_up_after(&source, JobState::Complete, true),
+            Some(preset.clone())
+        );
+        assert_eq!(follow_up_after(&source, JobState::Complete, false), None);
+        for state in [
+            JobState::Failed(Some(1)),
+            JobState::Canceled,
+            JobState::Running,
+        ] {
+            assert_eq!(follow_up_after(&source, state, true), None);
+        }
+    }
+    for source in [
+        Preset::Repair(None),
+        Preset::ReadAlong,
+        preset,
+        Preset::Verify,
+        Preset::Render,
+    ] {
+        assert_eq!(follow_up_after(&source, JobState::Complete, true), None);
+    }
+}
 fn commands() -> Commands {
     [
         "scriptcast",

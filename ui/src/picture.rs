@@ -4,7 +4,7 @@
 //! when the run is missing. A missing file is an empty slot, not a banner.
 
 use crate::theme as t;
-use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -90,8 +90,8 @@ pub fn shots_path(root: &Path, episode_dir: &Path) -> Result<Option<PathBuf>, St
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
-    let value: toml::Value = toml::from_str(&text)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let value: toml::Value =
+        toml::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
     let Some(youtube) = value.get("youtube") else {
         return Ok(None);
     };
@@ -149,8 +149,8 @@ pub fn load_index(root: &Path, episode_dir: &Path) -> Result<Source, String> {
 }
 
 pub fn load_shots(path: &Path) -> Result<Vec<Shot>, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut shots = Vec::new();
     let mut heading: Option<(String, String)> = None;
     let mut body = String::new();
@@ -244,14 +244,7 @@ pub fn at(
         hold: shot.is_hold(),
         duration_ms: shot_duration(windows, turn),
         playhead_ms,
-        still: still(
-            episode_dir,
-            &primary,
-            &shot.id,
-            beat,
-            youtube,
-            &shot.render,
-        ),
+        still: still(episode_dir, &primary, &shot.id, beat, youtube, &shot.render),
         // A paper scan is the picture. The conformed clip is the same page on a
         // dark field, and swapping the two makes the window pulse bright and dim.
         clip: (youtube && !shot.render.starts_with("ext:"))
@@ -275,10 +268,12 @@ fn run_origin(shots: &[Shot], windows: &[(u64, u64)], primary: &str) -> u64 {
 }
 
 fn run_clip(dir: &Path, primary: &str) -> Option<PathBuf> {
-    ["3840x2160@30", "1920x1080@30"].into_iter().find_map(|res| {
-        let path = dir.join(format!("video/runs/{res}/{primary}.mp4"));
-        path.is_file().then_some(path)
-    })
+    ["3840x2160@30", "1920x1080@30"]
+        .into_iter()
+        .find_map(|res| {
+            let path = dir.join(format!("video/runs/{res}/{primary}.mp4"));
+            path.is_file().then_some(path)
+        })
 }
 
 fn shot_duration(windows: &[(u64, u64)], index: usize) -> u64 {
@@ -291,7 +286,10 @@ fn shot_duration(windows: &[(u64, u64)], index: usize) -> u64 {
 }
 
 fn beat_index(shots: &[Shot], windows: &[(u64, u64)], primary: &str, playhead_ms: u64) -> usize {
-    let run: Vec<&Shot> = shots.iter().filter(|shot| shot.primary() == primary).collect();
+    let run: Vec<&Shot> = shots
+        .iter()
+        .filter(|shot| shot.primary() == primary)
+        .collect();
     if run.is_empty() {
         return 0;
     }
@@ -396,6 +394,15 @@ pub(crate) fn fit_16_9(max_w: f32, max_h: f32) -> (f32, f32) {
     (width, height)
 }
 
+pub(crate) fn fit_aspect(max_w: f32, max_h: f32, landscape: bool) -> (f32, f32) {
+    if landscape {
+        fit_16_9(max_w, max_h)
+    } else {
+        let (height, width) = fit_16_9(max_h, max_w);
+        (width, height)
+    }
+}
+
 /// Draw the slot. `motion` is the run frame under the playhead, when one has
 /// been decoded. `youtube` only chooses which files the next frame reads.
 pub fn show(
@@ -406,74 +413,57 @@ pub fn show(
     motion: Option<&egui::TextureHandle>,
     file_px: Option<[usize; 2]>,
     preview: &mut Preview,
-) {
-    ui.horizontal(|ui| {
-        let youtube_label = "YouTube  1920×1080";
-        let reel_label = "Reel  1080×1920";
-        let youtube_button = if *youtube {
-            t::primary_button(ui, youtube_label, None, true)
-        } else {
-            t::secondary_button(ui, youtube_label, None, true)
-        };
-        if youtube_button.clicked() {
-            *youtube = true;
+) -> bool {
+    let mut fullscreen = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(youtube, true, "YouTube 16:9");
+        ui.selectable_value(youtube, false, "Reel 9:16");
+        for (setting, label) in [(Preview::P720, "720p"), (Preview::P1080, "1080p")] {
+            ui.selectable_value(preview, setting, label);
         }
-        let reel_button = if *youtube {
-            t::secondary_button(ui, reel_label, None, true)
-        } else {
-            t::primary_button(ui, reel_label, None, true)
-        };
-        if reel_button.clicked() {
-            *youtube = false;
+        if ui.button("Full screen  F").clicked() {
+            fullscreen = true;
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            for (setting, label) in [(Preview::P1080, "1080p"), (Preview::P720, "720p")] {
-                let response = if *preview == setting {
-                    t::primary_button(ui, label, None, true)
-                } else {
-                    t::secondary_button(ui, label, None, true)
-                };
-                if response.clicked() {
-                    *preview = setting;
-                }
-            }
-            ui.label(t::text("Preview", t::FIELD_LABEL, t::TEXT_MUTED).font(t::bold(t::FIELD_LABEL)));
-        });
     });
     let caption_h = t::BODY + t::SPACE_8;
     let avail_h = ui.available_height() - caption_h - t::SPACE_8;
-    let (width, height) = fit_16_9(ui.available_width(), avail_h);
+    let (width, height) = fit_aspect(ui.available_width(), avail_h, *youtube);
     let mut drawn_size = file_px;
-    if let Some(handle) = motion {
-        drawn_size = drawn_size.or(Some(handle.size()));
-        ui.add(
-            egui::Image::from_texture(handle)
-                .maintain_aspect_ratio(true)
-                .fit_to_exact_size(vec2(width, height))
-                .corner_radius(t::RADIUS_CONTROL),
-        );
-    } else if let Some(path) = frame.still.clone()
-        && let Some(handle) = cached(ui.ctx(), texture, &path)
-    {
-        drawn_size = Some(handle.size());
-        ui.add(
-            egui::Image::from_texture(&handle)
-                .maintain_aspect_ratio(true)
-                .fit_to_exact_size(vec2(width, height))
-                .corner_radius(t::RADIUS_CONTROL),
-        );
-    } else {
-        empty(ui, frame, width, height);
-    }
+    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+        let response = if let Some(handle) = motion {
+            drawn_size = drawn_size.or(Some(handle.size()));
+            ui.add(
+                egui::Image::from_texture(handle)
+                    .maintain_aspect_ratio(true)
+                    .fit_to_exact_size(vec2(width, height))
+                    .corner_radius(t::RADIUS_CONTROL)
+                    .sense(Sense::click()),
+            )
+        } else if let Some(path) = frame.still.clone()
+            && let Some(handle) = cached(ui.ctx(), texture, &path)
+        {
+            drawn_size = Some(handle.size());
+            ui.add(
+                egui::Image::from_texture(&handle)
+                    .maintain_aspect_ratio(true)
+                    .fit_to_exact_size(vec2(width, height))
+                    .corner_radius(t::RADIUS_CONTROL)
+                    .sense(Sense::click()),
+            )
+        } else {
+            empty(ui, frame, width, height)
+        };
+        fullscreen |= response.double_clicked();
+    });
     if frame.hold {
-        ui.label(t::text("SHOT", t::FIELD_LABEL, t::TEXT_MUTED).font(t::bold(t::FIELD_LABEL)));
+        ui.label(t::text("SHOT", t::FIELD_LABEL, t::text_muted()).font(t::bold(t::FIELD_LABEL)));
         let size = drawn_size
             .map(|[w, h]| format!("  ·  {w}×{h}"))
             .unwrap_or_default();
         ui.label(t::text(
             format!("{}{size}  ·  holds {}", frame.shot_id, frame.primary),
             t::BODY,
-            t::TEXT_PRIMARY,
+            t::text_primary(),
         ));
     } else if motion.is_some() || frame.still.is_some() {
         let size = drawn_size
@@ -482,9 +472,54 @@ pub fn show(
         ui.label(t::text(
             format!("{}{size}  ·  {}", frame.shot_id, clock(frame.playhead_ms)),
             t::SECONDARY,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
     }
+    fullscreen
+}
+
+/// Picture-only stage used while the viewport is in native full screen.
+pub fn show_fullscreen(
+    ui: &mut Ui,
+    frame: &Frame,
+    landscape: bool,
+    texture: &mut Option<(PathBuf, SystemTime, egui::TextureHandle)>,
+    motion: Option<&egui::TextureHandle>,
+    show_hint: bool,
+) -> bool {
+    let rect = ui.max_rect();
+    ui.painter().rect_filled(rect, 0, egui::Color32::BLACK);
+    let (width, height) = fit_aspect(rect.width(), rect.height(), landscape);
+    let image_rect = Rect::from_center_size(rect.center(), vec2(width, height));
+    if let Some(handle) = motion {
+        egui::Image::from_texture(handle)
+            .maintain_aspect_ratio(true)
+            .fit_to_exact_size(image_rect.size())
+            .paint_at(ui, image_rect);
+    } else if let Some(path) = frame.still.as_deref()
+        && let Some(handle) = cached(ui.ctx(), texture, path)
+    {
+        egui::Image::from_texture(&handle)
+            .maintain_aspect_ratio(true)
+            .fit_to_exact_size(image_rect.size())
+            .paint_at(ui, image_rect);
+    }
+    let response = ui.interact(
+        image_rect,
+        ui.id().with("fullscreen_picture"),
+        Sense::click(),
+    );
+    if show_hint {
+        let hint = "Esc or F to exit  ·  Space plays/pauses  ·  ↑ ↓ changes turn";
+        ui.painter().text(
+            pos2(rect.center().x, rect.bottom() - 28.0),
+            Align2::CENTER_CENTER,
+            hint,
+            t::font(t::SECONDARY),
+            egui::Color32::from_white_alpha(190),
+        );
+    }
+    response.double_clicked()
 }
 
 fn cached(
@@ -492,7 +527,9 @@ fn cached(
     texture: &mut Option<(PathBuf, SystemTime, egui::TextureHandle)>,
     path: &Path,
 ) -> Option<egui::TextureHandle> {
-    let modified = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
+    let modified = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()?;
     if let Some((cached_path, cached_time, handle)) = texture
         && cached_path == path
         && *cached_time == modified
@@ -503,7 +540,11 @@ fn cached(
     let image = fit_still(image::load_from_memory(&bytes).ok()?);
     let size = [image.width() as usize, image.height() as usize];
     let color = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-    let handle = ctx.load_texture(path.display().to_string(), color, egui::TextureOptions::LINEAR);
+    let handle = ctx.load_texture(
+        path.display().to_string(),
+        color,
+        egui::TextureOptions::LINEAR,
+    );
     *texture = Some((path.to_owned(), modified, handle.clone()));
     Some(handle)
 }
@@ -524,33 +565,34 @@ fn fit_still(image: image::DynamicImage) -> image::RgbaImage {
         .to_rgba8()
 }
 
-fn empty(ui: &mut Ui, frame: &Frame, width: f32, height: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+fn empty(ui: &mut Ui, frame: &Frame, width: f32, height: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let painter = ui.painter();
-    painter.rect_filled(rect, t::RADIUS_CONTROL, t::BG_WINDOW);
-    dash_rect(painter, rect, Stroke::new(1.0, t::BORDER_DEFAULT));
+    painter.rect_filled(rect, t::RADIUS_CONTROL, t::bg_window());
+    dash_rect(painter, rect, Stroke::new(1.0, t::border_default()));
     let center = rect.center();
     painter.text(
         pos2(center.x, center.y - 18.0),
         Align2::CENTER_CENTER,
         &frame.shot_id,
         t::bold(t::BODY),
-        t::TEXT_PRIMARY,
+        t::text_primary(),
     );
     painter.text(
         center,
         Align2::CENTER_CENTER,
         seconds(frame.duration_ms),
         t::font(t::BODY),
-        t::TEXT_MUTED,
+        t::text_muted(),
     );
     painter.text(
         pos2(center.x, center.y + 18.0),
         Align2::CENTER_CENTER,
         "No picture yet",
         t::font(t::BODY),
-        t::TEXT_SUBTLE,
+        t::text_subtle(),
     );
+    response
 }
 
 fn dash_rect(painter: &egui::Painter, rect: Rect, stroke: Stroke) {

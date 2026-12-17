@@ -181,6 +181,10 @@ impl ExportCommand {
         )
     }
     pub fn command(&self, episode_dir: &Path) -> Command {
+        self.command_with(episode_dir, &[])
+    }
+    /// The same export with extra arguments after `--fcpxml`, such as `--video`.
+    pub fn command_with(&self, episode_dir: &Path, extra: &[&std::ffi::OsStr]) -> Command {
         let module = if let ExportSource::DevCheckout(dir) = &self.source {
             module_for(dir, "scriptcast-export").ok()
         } else {
@@ -200,7 +204,10 @@ impl ExportCommand {
             },
         };
         let mut c = resolved.base_command();
-        c.arg(episode_dir).arg("--fcpxml").current_dir(episode_dir);
+        c.arg(episode_dir)
+            .arg("--fcpxml")
+            .args(extra)
+            .current_dir(episode_dir);
         c
     }
 }
@@ -642,6 +649,14 @@ fn probe_clip_engines(python: &Path, pythonpath: Option<&Path>, path: &OsStr) ->
         path,
         Duration::from_secs(6),
     )
+}
+
+pub(crate) fn probe_clip_engines_for_dictation(
+    python: &Path,
+    pythonpath: Option<&Path>,
+    path: &OsStr,
+) -> bool {
+    probe_clip_engines(python, pythonpath, path)
 }
 
 fn probe_python(

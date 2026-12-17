@@ -261,7 +261,9 @@ impl Preview {
                         VerificationState::NotVerified
                     },
                     wav_paths,
+                    audio_hashes: Vec::new(),
                     verify: None,
+                    human_verdict: None,
                 }
             })
             .collect();
