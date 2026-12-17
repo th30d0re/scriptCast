@@ -40,5 +40,16 @@ cat >"$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-codesign --force --sign - "$app"
+# An ad-hoc signature (`-`) makes the designated requirement a hash of this exact
+# build, so macOS treats every rebuild as a new app and asks for the microphone
+# again. A named identity gives a requirement built from the bundle id and the
+# certificate, which survives rebuilds. SCRIPTCAST_SIGN_IDENTITY overrides the
+# auto-detected "Apple Development" certificate.
+identity="${SCRIPTCAST_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1)}"
+if [ -n "$identity" ]; then
+	codesign --force --sign "$identity" "$app"
+else
+	echo "warning: no signing identity found; ad-hoc signing makes macOS re-ask for microphone access after every build" >&2
+	codesign --force --sign - "$app"
+fi
 echo "$app"
