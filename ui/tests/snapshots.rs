@@ -279,3 +279,44 @@ fn ai_sidebar() {
     harness.snapshot("ai_sidebar");
     assert_inside_window(&harness);
 }
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn notes_tab_with_notes() {
+    let dir = std::env::temp_dir().join("scriptcast-notes-snapshot");
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_dir(&std::path::PathBuf::from(fixture("episode_small")), &dir);
+    let note = |id: &str, turn: u64, ms: u64, speaker: &str, line: &str, text: &str, status: &str| {
+        format!(
+            r#"{{"id":"{id}","turn_id":"turn-{turn}","turn":{turn},"offset_ms":{ms},"ms":{ms},"speaker":"{speaker}","line":"{line}","text":"{text}","status":"{status}","created":"2026-01-01T00:00:00Z"}}"#
+        )
+    };
+    let notes = [
+        note("n1", 1, 120, "Alice", "Hello, world.", "Hold the pause a beat longer after the greeting.", "open"),
+        note("n2", 2, 320, "Bob", "Two chunks in order.", "The second chunk rushes. Slow it down.", "open"),
+        note("n3", 3, 700, "Alice", "Not checked yet.", "Ending reads flat.", "done"),
+    ];
+    std::fs::write(
+        dir.join("notes.json"),
+        format!(r#"{{"version":1,"notes":[{}]}}"#, notes.join(",")),
+    )
+    .unwrap();
+    let args = vec![
+        dir.clone().into_os_string(),
+        OsString::from("--inspector"),
+        OsString::from("notes"),
+    ];
+    shot("notes_tab", args);
+}
