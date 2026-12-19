@@ -1,8 +1,8 @@
 //! Settings window (⌘,): appearance, playback, and CLI command folder.
 
 use crate::Browser;
-use eframe::egui;
 use crate::theme as t;
+use eframe::egui;
 
 /// Title + Done chrome stay outside the scroll area; content scrolls under it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,11 +72,11 @@ impl Browser {
         let version = version_line();
 
         let response = egui::Modal::new(egui::Id::new("settings"))
-            .backdrop_color(t::BG_SCRIM)
+            .backdrop_color(t::bg_scrim())
             .frame(
                 egui::Frame::new()
-                    .fill(t::BG_SURFACE)
-                    .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                    .fill(t::bg_surface())
+                    .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                     .corner_radius(t::RADIUS_DIALOG as u8)
                     .inner_margin(t::SPACE_16),
             )
@@ -89,7 +89,7 @@ impl Browser {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add(
-                                egui::Button::new(t::text("×", t::SECTION_TITLE, t::TEXT_MUTED))
+                                egui::Button::new(t::text("×", t::SECTION_TITLE, t::text_muted()))
                                     .frame(false),
                             )
                             .clicked()
@@ -112,13 +112,30 @@ impl Browser {
                             .show(ui, |ui| self.project_settings_section(ui));
                         ui.separator();
                         ui.label(t::heading("Appearance", t::SECTION_TITLE));
+                        ui.horizontal(|ui| {
+                            ui.label(t::text("Theme", t::BODY, t::text_primary()));
+                            appearance_changed |= ui
+                                .selectable_value(
+                                    &mut appearance.theme,
+                                    t::ThemeChoice::Oled,
+                                    "OLED",
+                                )
+                                .changed();
+                            appearance_changed |= ui
+                                .selectable_value(
+                                    &mut appearance.theme,
+                                    t::ThemeChoice::Graphite,
+                                    "Graphite",
+                                )
+                                .changed();
+                        });
                         ui.label(t::text(
                             "Very dark accents reduce contrast on accent button text.",
                             t::CAPTION,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                         ui.horizontal(|ui| {
-                            ui.label(t::text("Accent", t::BODY, t::TEXT_PRIMARY));
+                            ui.label(t::text("Accent", t::BODY, t::text_primary()));
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
@@ -145,7 +162,7 @@ impl Browser {
                                 .unwrap_or_else(|| format!("Speaker {}", i + 1));
                             let slot = i % appearance.speakers.len();
                             ui.horizontal(|ui| {
-                                ui.label(t::text(label, t::BODY, t::TEXT_PRIMARY));
+                                ui.label(t::text(label, t::BODY, t::text_primary()));
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -162,7 +179,7 @@ impl Browser {
                             });
                         }
                         ui.horizontal(|ui| {
-                            ui.label(t::text("Text size", t::BODY, t::TEXT_PRIMARY));
+                            ui.label(t::text("Text size", t::BODY, t::text_primary()));
                             let mut percent = appearance.text_scale * 100.0;
                             if ui
                                 .add(
@@ -184,14 +201,14 @@ impl Browser {
                         ui.label(t::heading("Playback", t::SECTION_TITLE));
                         ui.checkbox(
                             &mut self.preferences.read_along,
-                            t::text("Read-along highlighting", t::BODY, t::TEXT_PRIMARY),
+                            t::text("Read-along highlighting", t::BODY, t::text_primary()),
                         );
                         if ui
                             .checkbox(
                                 &mut auto_advance,
                                 egui::RichText::new("Auto-advance")
                                     .font(t::font(t::BODY))
-                                    .color(t::TEXT_PRIMARY),
+                                    .color(t::text_primary()),
                             )
                             .changed()
                         {
@@ -202,7 +219,7 @@ impl Browser {
                                 &mut gapless,
                                 egui::RichText::new("Gapless auto-advance")
                                     .font(t::font(t::BODY))
-                                    .color(t::TEXT_PRIMARY),
+                                    .color(t::text_primary()),
                             )
                             .changed()
                         {
@@ -211,7 +228,7 @@ impl Browser {
 
                         ui.add_space(t::SPACE_8);
                         ui.label(t::heading("Editing", t::SECTION_TITLE));
-                        ui.label(t::text("Edit transcripts in:", t::BODY, t::TEXT_PRIMARY));
+                        ui.label(t::text("Edit transcripts in:", t::BODY, t::text_primary()));
                         ui.horizontal(|ui| {
                             ui.selectable_value(
                                 &mut self.preferences.edit_mode,
@@ -226,7 +243,7 @@ impl Browser {
                         });
                         ui.checkbox(
                             &mut self.preferences.retime_on_open,
-                            t::text("Retime script on open", t::BODY, t::TEXT_PRIMARY),
+                            t::text("Retime script on open", t::BODY, t::text_primary()),
                         );
                         ui.add_space(t::SPACE_8);
                         ui.label(t::heading("Commands", t::SECTION_TITLE));
@@ -234,7 +251,7 @@ impl Browser {
                         ui.label(t::text(
                             "Folder with scriptCast commands",
                             t::SECONDARY,
-                            t::TEXT_PRIMARY,
+                            t::text_primary(),
                         ));
                         ui.label(t::text(
                             cli_dir
@@ -248,7 +265,7 @@ impl Browser {
                                     |p| p.display().to_string(),
                                 ),
                             t::SECONDARY,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                         ui.horizontal(|ui| {
                             if t::secondary_button(ui, "Choose folder…", None, true).clicked() {
@@ -261,22 +278,37 @@ impl Browser {
                         ui.add_space(t::SPACE_4);
                         t::field_label(ui, "Resolved commands");
                         if commands.is_empty() {
-                            ui.label(t::text("Resolving…", t::CAPTION, t::TEXT_MUTED));
+                            ui.label(t::text("Resolving…", t::CAPTION, t::text_muted()));
                         } else {
                             for skip in &self.jobs.skipped {
-                                ui.label(t::text(&skip.reason, t::CAPTION, t::STATUS_FAILED));
+                                ui.label(t::text(&skip.reason, t::CAPTION, t::status_failed()));
                             }
                             if let Some(warning) = &self.jobs.stale_warning {
-                                ui.label(t::text(warning, t::CAPTION, t::STATUS_FAILED));
+                                ui.label(t::text(warning, t::CAPTION, t::status_failed()));
                             }
                             for (name, detail) in &commands {
                                 ui.label(t::text(
                                     format!("{name} · {detail}"),
                                     t::CAPTION,
-                                    t::TEXT_MUTED,
+                                    t::text_muted(),
                                 ));
                             }
                         }
+
+                        ui.add_space(t::SPACE_8);
+                        egui::CollapsingHeader::new("Experimental")
+                            .id_salt("settings_experimental")
+                            .show(ui, |ui| {
+                                ui.checkbox(
+                                    &mut self.preferences.show_ai,
+                                    t::text("Show the AI sidebar", t::BODY, t::text_primary()),
+                                );
+                                ui.label(t::text(
+                                    "Unfinished. Adds the AI column on the left and its ⌘⇧A shortcut.",
+                                    t::CAPTION,
+                                    t::text_muted(),
+                                ));
+                            });
                     });
 
                 ui.add_space(t::SPACE_8);
@@ -284,7 +316,8 @@ impl Browser {
                     close = true;
                 }
                 ui.add(
-                    egui::Label::new(t::text(&version, t::CAPTION, t::TEXT_MUTED)).selectable(true),
+                    egui::Label::new(t::text(&version, t::CAPTION, t::text_muted()))
+                        .selectable(true),
                 );
             });
 

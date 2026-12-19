@@ -19,6 +19,7 @@ enum ToolKind {
     Calibrate,
     Outliers,
     Stress,
+    Stutter,
 }
 
 impl ToolKind {
@@ -32,6 +33,7 @@ impl ToolKind {
             Self::Calibrate => "calibrate",
             Self::Outliers => "outliers",
             Self::Stress => "stress",
+            Self::Stutter => "stutter",
         }
     }
 }
@@ -49,6 +51,7 @@ pub struct PhaseMUi {
     pub calibrate: bool,
     pub outliers: bool,
     pub stress: bool,
+    pub stutter: bool,
     pub ref_source: String,
     pub audition_speaker: String,
     source: String,
@@ -81,10 +84,12 @@ pub struct PhaseMUi {
     outlier_report: Option<OutliersJson>,
     outlier_row: Option<usize>,
     stress_report: Option<StressJson>,
+    stutter_report: Option<StutterJson>,
     keep_audition: Option<PathBuf>,
     keep_calibrate: Option<PathBuf>,
     job: Option<ToolRun>,
     notice: Option<String>,
+    notice_is_resolution_failure: bool,
     progress: String,
     footer_status: String,
     footer_primary: String,
@@ -116,6 +121,7 @@ impl PhaseMUi {
             calibrate: false,
             outliers: false,
             stress: false,
+            stutter: false,
             source: String::new(),
             words: None,
             span: None,
@@ -148,10 +154,12 @@ impl PhaseMUi {
             outlier_report: None,
             outlier_row: None,
             stress_report: None,
+            stutter_report: None,
             keep_audition: None,
             keep_calibrate: None,
             job: None,
             notice: None,
+            notice_is_resolution_failure: false,
             progress: String::new(),
             footer_status: String::new(),
             footer_primary: String::new(),
@@ -174,6 +182,7 @@ impl Browser {
     pub(crate) fn phase_m_windows(&mut self, ctx: &egui::Context) {
         self.clip_window_body(ctx);
         self.stress_window(ctx);
+        self.stutter_window(ctx);
     }
 
     pub(crate) fn phase_m_replaces(&self, tab: &str) -> bool {
@@ -257,7 +266,10 @@ impl Browser {
         }
         self.makers.job = None;
         if cancelled {
-            self.makers.notice = Some("Cancelled".into());
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some("Cancelled".into())
+            };
             self.makers.progress.clear();
             return;
         }
@@ -267,7 +279,12 @@ impl Browser {
             .and_then(|line| apply_tool_json(kind, line.as_bytes()));
         match parsed {
             Ok(outcome) => self.store_outcome(outcome),
-            Err(error) => self.makers.notice = Some(error),
+            Err(error) => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some(error)
+                }
+            }
         }
         self.makers.progress.clear();
     }
@@ -340,8 +357,51 @@ impl Browser {
                 self.launch_tool(ToolKind::Stress, call);
             }
             _ => {
-                self.makers.notice =
-                    Some("Check stress needs the turn text and a rendered wav.".into());
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some("Check stress needs the turn text and a rendered wav.".into())
+                };
+            }
+        }
+    }
+
+    pub(crate) fn start_stutter_check(&mut self, index: usize) {
+        self.makers.stutter = true;
+        self.makers.stutter_report = None;
+        let text = self
+            .editing
+            .turns
+            .as_ref()
+            .and_then(|turns| turns.turns.get(index))
+            .map(|turn| turn.body.clone())
+            .filter(|body| !body.trim().is_empty())
+            .or_else(|| {
+                self.episode
+                    .as_ref()
+                    .and_then(|episode| episode.turns.get(index))
+                    .map(|turn| turn.first_words.clone())
+            });
+        let wavs: Vec<String> = self
+            .episode
+            .as_ref()
+            .and_then(|episode| episode.turns.get(index))
+            .map(|turn| {
+                turn.wav_paths
+                    .iter()
+                    .map(|w| w.display().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        match text {
+            Some(text) if !wavs.is_empty() => {
+                let call = stutter_invocation(&wavs, &text);
+                self.launch_tool(ToolKind::Stutter, call);
+            }
+            _ => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some("Check stutter needs the turn text and a rendered wav.".into())
+                };
             }
         }
     }
@@ -354,11 +414,17 @@ impl Browser {
             return;
         }
         let Some(episode) = &self.episode else {
-            self.makers.notice = Some("Open an episode to find outliers.".into());
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some("Open an episode to find outliers.".into())
+            };
             return;
         };
         let Some(transcript) = episode.script_path.clone() else {
-            self.makers.notice = Some("This episode has no transcript path.".into());
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some("This episode has no transcript path.".into())
+            };
             return;
         };
         let call = outliers_invocation(
@@ -385,7 +451,12 @@ impl Browser {
                 self.project.tab = "clips".into();
                 self.project.data_open = true;
             }
-            Err(error) => self.makers.notice = Some(error),
+            Err(error) => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some(error)
+                }
+            }
         }
     }
 
@@ -404,7 +475,12 @@ impl Browser {
                 self.project.tab = "voices".into();
                 self.project.data_open = true;
             }
-            Err(error) => self.makers.notice = Some(error),
+            Err(error) => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some(error)
+                }
+            }
         }
     }
 
@@ -422,7 +498,12 @@ impl Browser {
                 self.project.tab = "voices".into();
                 self.project.data_open = true;
             }
-            Err(error) => self.makers.notice = Some(error),
+            Err(error) => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some(error)
+                }
+            }
         }
     }
 
@@ -436,7 +517,12 @@ impl Browser {
                 self.project.tab = "pronunciations".into();
                 self.project.data_open = true;
             }
-            Err(error) => self.makers.notice = Some(error),
+            Err(error) => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some(error)
+                }
+            }
         }
     }
 
@@ -451,12 +537,20 @@ impl Browser {
                 }
                 self.project.data_open = true;
             }
-            Err(error) => self.makers.notice = Some(error),
+            Err(error) => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some(error)
+                }
+            }
         }
     }
 
     fn store_outcome(&mut self, outcome: Outcome) {
-        self.makers.notice = None;
+        self.makers.notice = {
+            self.makers.notice_is_resolution_failure = false;
+            None
+        };
         match outcome {
             Outcome::Words(words) => {
                 if let Ok(key) = source_cache_key(Path::new(&self.makers.source)) {
@@ -493,12 +587,16 @@ impl Browser {
                 self.makers.outlier_report = Some(parsed);
             }
             Outcome::Stress(parsed) => self.makers.stress_report = Some(parsed),
+            Outcome::Stutter(parsed) => self.makers.stutter_report = Some(parsed),
         }
     }
 
     fn launch_tool(&mut self, kind: ToolKind, call: Invocation) {
         if self.makers.job.is_some() {
-            self.makers.notice = Some("A tool is already running.".into());
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some("A tool is already running.".into())
+            };
             return;
         }
         let root = self
@@ -514,7 +612,10 @@ impl Browser {
         ) {
             Ok(resolved) => resolved,
             Err(error) => {
-                self.makers.notice = Some(error);
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = true;
+                    Some(error)
+                };
                 return;
             }
         };
@@ -531,7 +632,10 @@ impl Browser {
         let plan = scriptcast_ui::detached::CommandPlan::new(&spec);
         match scriptcast_ui::detached::launch(&root, kind.preset(), vec![plan], None) {
             Ok((path, _)) => {
-                self.makers.notice = None;
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    None
+                };
                 self.makers.progress = "Running".into();
                 self.makers.job = Some(ToolRun {
                     kind,
@@ -539,7 +643,12 @@ impl Browser {
                     cancelled: false,
                 });
             }
-            Err(error) => self.makers.notice = Some(error),
+            Err(error) => {
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some(error)
+                }
+            }
         }
     }
 
@@ -549,14 +658,20 @@ impl Browser {
             ui.label(t::text(
                 format!("Running · {}", self.makers.progress),
                 t::CAPTION,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
             if ui.button("Cancel").clicked() {
                 self.cancel_phase_m();
             }
         }
-        if let Some(notice) = &self.makers.notice {
-            ui.label(t::text(notice, t::CAPTION, t::STATUS_FAILED));
+        let missing_tools = self.makers.notice.clone();
+        if let Some(notice) = &missing_tools {
+            ui.label(t::text(notice, t::CAPTION, t::status_failed()));
+            if self.makers.notice_is_resolution_failure
+                && ui.button("Install scriptCast tools…").clicked()
+            {
+                self.open_installer();
+            }
         }
     }
 
@@ -579,11 +694,11 @@ impl Browser {
             3
         };
         egui::Modal::new(egui::Id::new("clip_maker"))
-            .backdrop_color(t::BG_SCRIM)
+            .backdrop_color(t::bg_scrim())
             .frame(
                 egui::Frame::new()
-                    .fill(t::BG_RAISED)
-                    .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                    .fill(t::bg_raised())
+                    .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                     .corner_radius(t::RADIUS_DIALOG as u8)
                     .inner_margin(t::SPACE_16),
             )
@@ -661,7 +776,7 @@ impl Browser {
             ui.label(t::text(
                 "Transcribe the source to pick words.",
                 t::CAPTION,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
             return;
         };
@@ -687,7 +802,7 @@ impl Browser {
                         (end - start).max(0.0)
                     ),
                     t::BODY,
-                    t::TEXT_PRIMARY,
+                    t::text_primary(),
                 ));
                 *play = ui.button("Play range").clicked();
             });
@@ -706,31 +821,31 @@ impl Browser {
         ui.label(t::heading("Details", t::SECTION_TITLE));
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(t::text("Id", t::CAPTION, t::TEXT_MUTED));
+                ui.label(t::text("Id", t::CAPTION, t::text_muted()));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.makers.clip_id)
                         .desired_width(t::TEXT_WIDTH_CAP),
                 );
             });
             ui.vertical(|ui| {
-                ui.label(t::text("Pad ms", t::CAPTION, t::TEXT_MUTED));
+                ui.label(t::text("Pad ms", t::CAPTION, t::text_muted()));
                 ui.add(egui::DragValue::new(&mut self.makers.pad_ms).range(0..=5_000));
             });
         });
         if collision {
-            ui.label(t::text("Id already exists", t::CAPTION, t::STATUS_FAILED));
+            ui.label(t::text("Id already exists", t::CAPTION, t::status_failed()));
         }
         let archives = self.people(|person| person.engine == "archive");
         ui.label(t::text(
             "Speaker · archive speakers only",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
         if archives.is_empty() {
             ui.label(t::text(
                 "No archive speakers in voices.",
                 t::CAPTION,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
         } else {
             let selected = archives
@@ -752,7 +867,7 @@ impl Browser {
         }
         labeled(ui, "Citation", &mut self.makers.citation);
         labeled(ui, "Origin URL", &mut self.makers.url);
-        ui.label(t::text("Content note", t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text("Content note", t::CAPTION, t::text_muted()));
         ui.text_edit_multiline(&mut self.makers.note);
         let ready = !collision
             && !self.makers.clip_id.trim().is_empty()
@@ -786,12 +901,12 @@ impl Browser {
         ui.label(t::text(
             format!("Registered {}", registered.id),
             t::BODY,
-            t::TEXT_PRIMARY,
+            t::text_primary(),
         ));
         ui.label(
             egui::RichText::new(&registered.turn)
                 .font(t::mono(t::BODY))
-                .color(t::TEXT_PRIMARY),
+                .color(t::text_primary()),
         );
         let after = self.selected_turn_label();
         let can_insert = self.selected.is_some() && !self.makers.speaker.is_empty();
@@ -807,7 +922,10 @@ impl Browser {
     fn begin_transcribe(&mut self) {
         let source = self.makers.source.trim().to_owned();
         if source.is_empty() {
-            self.makers.notice = Some("Choose a source file.".into());
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some("Choose a source file.".into())
+            };
             return;
         }
         let path = PathBuf::from(&source);
@@ -815,7 +933,10 @@ impl Browser {
             && let Some(cached) = self.makers.words_cache.get(&key).cloned()
         {
             self.makers.words = Some(cached);
-            self.makers.notice = None;
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                None
+            };
             return;
         }
         self.launch_tool(ToolKind::Words, clip_words_invocation(&source));
@@ -946,7 +1067,10 @@ impl Browser {
         if find {
             let source = self.makers.ref_source.trim().to_owned();
             if source.is_empty() {
-                self.makers.notice = Some("Choose a recording.".into());
+                self.makers.notice = {
+                    self.makers.notice_is_resolution_failure = false;
+                    Some("Choose a recording.".into())
+                };
             } else {
                 self.launch_tool(
                     ToolKind::Candidates,
@@ -988,7 +1112,7 @@ impl Browser {
                     "Score / 100",
                     "Play",
                 ] {
-                    ui.label(t::text(label, t::CAPTION, t::TEXT_MUTED));
+                    ui.label(t::text(label, t::CAPTION, t::text_muted()));
                 }
                 ui.end_row();
                 let rows = self.makers.candidates.clone();
@@ -1011,14 +1135,14 @@ impl Browser {
                             (row.end - row.start).max(0.0)
                         ),
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
-                    ui.label(t::text(&row.text, t::BODY, t::TEXT_PRIMARY));
+                    ui.label(t::text(&row.text, t::BODY, t::text_primary()));
                     ui.vertical(|ui| {
                         ui.label(t::text(
                             format!("{:.0}", row.score * 100.0),
                             t::BODY,
-                            t::TEXT_PRIMARY,
+                            t::text_primary(),
                         ));
                         meter(ui, row.score, false);
                     });
@@ -1035,7 +1159,7 @@ impl Browser {
             return;
         }
         ui.separator();
-        ui.label(t::text("Selected candidate", t::BODY, t::TEXT_PRIMARY));
+        ui.label(t::text("Selected candidate", t::BODY, t::text_primary()));
         let path = PathBuf::from(&self.makers.ref_source);
         let start: f64 = self.makers.ref_start.parse().unwrap_or(0.0);
         let end: f64 = self.makers.ref_end.parse().unwrap_or(start);
@@ -1044,27 +1168,27 @@ impl Browser {
         }
         self.paint_wave(ui, end.max(start + 0.1), start, end, false);
         ui.horizontal(|ui| {
-            ui.label(t::text("Start", t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text("Start", t::CAPTION, t::text_muted()));
             ui.add(
                 egui::TextEdit::singleline(&mut self.makers.ref_start)
                     .desired_width(t::TIME_FIELD_WIDTH),
             );
-            ui.label(t::text("End", t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text("End", t::CAPTION, t::text_muted()));
             ui.add(
                 egui::TextEdit::singleline(&mut self.makers.ref_end)
                     .desired_width(t::TIME_FIELD_WIDTH),
             );
             *play = ui.button("Play").clicked();
         });
-        ui.label(t::text("Exact transcript", t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text("Exact transcript", t::CAPTION, t::text_muted()));
         ui.text_edit_multiline(&mut self.makers.transcript);
         ui.horizontal(|ui| {
-            ui.label(t::text("Reference name", t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text("Reference name", t::CAPTION, t::text_muted()));
             ui.add(
                 egui::TextEdit::singleline(&mut self.makers.ref_name)
                     .desired_width(t::TIME_FIELD_WIDTH),
             );
-            ui.label(t::text("Peak", t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text("Peak", t::CAPTION, t::text_muted()));
             ui.add(
                 egui::TextEdit::singleline(&mut self.makers.peak_target)
                     .desired_width(t::TIME_FIELD_WIDTH),
@@ -1078,17 +1202,17 @@ impl Browser {
             return;
         };
         ui.separator();
-        ui.label(t::text("Reference written", t::BODY, t::TEXT_PRIMARY));
-        ui.label(t::text(&written.wav, t::CAPTION, t::TEXT_MUTED));
+        ui.label(t::text("Reference written", t::BODY, t::text_primary()));
+        ui.label(t::text(&written.wav, t::CAPTION, t::text_muted()));
         ui.label(
             egui::RichText::new(&written.text)
                 .font(t::mono(t::CAPTION))
-                .color(t::TEXT_PRIMARY),
+                .color(t::text_primary()),
         );
         ui.label(t::text(
             format!("peak {:.3} · {:.2} s", written.peak, written.duration),
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
         let name = self.speaker_name();
         ui.horizontal(|ui| {
@@ -1175,7 +1299,7 @@ impl Browser {
         ui.label(t::text(
             "Underlined words differ from the sentence. The large number is mean × 100.",
             t::CAPTION,
-            t::TEXT_MUTED,
+            t::text_muted(),
         ));
     }
 
@@ -1322,7 +1446,7 @@ impl Browser {
             .striped(true)
             .show(ui, |ui| {
                 for title in ["Spelling", "Score / 100", "Take 1", "Take 2", "Take 3"] {
-                    ui.label(t::text(title, t::CAPTION, t::TEXT_MUTED));
+                    ui.label(t::text(title, t::CAPTION, t::text_muted()));
                 }
                 ui.end_row();
                 for row in &result.candidates {
@@ -1330,7 +1454,7 @@ impl Browser {
                     let colour = if highlight {
                         t::accent()
                     } else {
-                        t::TEXT_PRIMARY
+                        t::text_primary()
                     };
                     ui.label(t::text(&row.spelling, t::BODY, colour));
                     ui.label(t::text(
@@ -1350,7 +1474,7 @@ impl Browser {
                                 *play = Some(take.wav.clone());
                             }
                         } else {
-                            ui.label(t::text("—", t::CAPTION, t::TEXT_MUTED));
+                            ui.label(t::text("—", t::CAPTION, t::text_muted()));
                         }
                     }
                     ui.end_row();
@@ -1370,7 +1494,7 @@ impl Browser {
             .striped(true)
             .show(ui, |ui| {
                 for title in ["Turn / speaker", "Pred. s", "Actual s", "Ratio", "Reason"] {
-                    ui.label(t::text(title, t::CAPTION, t::TEXT_MUTED));
+                    ui.label(t::text(title, t::CAPTION, t::text_muted()));
                 }
                 ui.end_row();
                 for (index, row) in report.outliers.iter().enumerate() {
@@ -1388,26 +1512,26 @@ impl Browser {
                     ui.label(t::text(
                         format!("{:.1}", row.predicted_s),
                         t::BODY,
-                        t::TEXT_PRIMARY,
+                        t::text_primary(),
                     ));
                     ui.label(t::text(
                         format!("{:.1}", row.actual_s),
                         t::BODY,
-                        t::TEXT_PRIMARY,
+                        t::text_primary(),
                     ));
                     ui.vertical(|ui| {
                         meter(ui, (row.ratio / 3.0).clamp(0.0, 1.0), danger);
                         let colour = if danger {
-                            t::STATUS_FAILED
+                            t::status_failed()
                         } else {
-                            t::TEXT_PRIMARY
+                            t::text_primary()
                         };
                         ui.label(t::text(format!("{:.2}×", row.ratio), t::CAPTION, colour));
                     });
                     let colour = if danger {
-                        t::STATUS_FAILED
+                        t::status_failed()
                     } else {
-                        t::TEXT_MUTED
+                        t::text_muted()
                     };
                     ui.label(t::text(&row.reason, t::CAPTION, colour));
                     ui.end_row();
@@ -1420,16 +1544,16 @@ impl Browser {
             ui.label(t::text(
                 format!("Selected turn {}", row.turn_index),
                 t::BODY,
-                t::TEXT_PRIMARY,
+                t::text_primary(),
             ));
-            ui.label(t::text(&row.reason, t::BODY, t::TEXT_PRIMARY));
+            ui.label(t::text(&row.reason, t::BODY, t::text_primary()));
             ui.label(t::text(
                 format!(
                     "{:.1} s actual vs {:.1} s predicted",
                     row.actual_s, row.predicted_s
                 ),
                 t::CAPTION,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
         }
     }
@@ -1447,24 +1571,24 @@ impl Browser {
                 self.job_line(ui, ToolKind::Stress);
                 if let Some(report) = self.makers.stress_report.clone() {
                     for item in &report.heteronyms {
-                        ui.label(t::text(&item.word, t::BODY, t::TEXT_PRIMARY));
-                        ui.label(t::text(&item.expected, t::CAPTION, t::TEXT_MUTED));
+                        ui.label(t::text(&item.word, t::BODY, t::text_primary()));
+                        ui.label(t::text(&item.expected, t::CAPTION, t::text_muted()));
                         ui.label(
                             egui::RichText::new(&item.heard)
                                 .font(t::mono(t::BODY))
                                 .color(if item.ok {
-                                    t::STATUS_PASSED
+                                    t::status_passed()
                                 } else {
-                                    t::STATUS_FAILED
+                                    t::status_failed()
                                 }),
                         );
                         ui.label(t::text(
                             if item.ok { "✓" } else { "✗" },
                             t::BODY,
                             if item.ok {
-                                t::STATUS_PASSED
+                                t::status_passed()
                             } else {
-                                t::STATUS_FAILED
+                                t::status_failed()
                             },
                         ));
                     }
@@ -1472,12 +1596,44 @@ impl Browser {
                         ui.label(t::text(
                             "No heteronyms in this turn.",
                             t::CAPTION,
-                            t::TEXT_MUTED,
+                            t::text_muted(),
                         ));
                     }
                 }
             });
         self.makers.stress = open;
+    }
+
+    fn stutter_window(&mut self, ctx: &egui::Context) {
+        if !self.makers.stutter {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Stutter check")
+            .open(&mut open)
+            .default_width(t::CLIP_PICKER_WIDTH)
+            .resizable(true)
+            .show(ctx, |ui| {
+                self.job_line(ui, ToolKind::Stutter);
+                if let Some(report) = self.makers.stutter_report.clone() {
+                    if report.stutters.is_empty() {
+                        ui.label(t::text("No stutter found", t::BODY, t::status_passed()));
+                    }
+                    for item in &report.stutters {
+                        ui.label(t::text(
+                            format!("{} · {:.2} s", item.word, item.at_s),
+                            t::BODY,
+                            t::status_failed(),
+                        ));
+                        ui.label(
+                            egui::RichText::new(&item.heard)
+                                .font(t::mono(t::BODY))
+                                .color(t::text_muted()),
+                        );
+                    }
+                }
+            });
+        self.makers.stutter = open;
     }
 
     fn select_outlier(&mut self, row: usize) {
@@ -1505,7 +1661,10 @@ impl Browser {
         let speaker_id = self.makers.audition_speaker.clone();
         let people = self.people(|person| person.id == speaker_id);
         let Some(person) = people.into_iter().next() else {
-            self.makers.notice = Some("Choose a speaker.".into());
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some("Choose a speaker.".into())
+            };
             return;
         };
         let temperature = self.speaker_temperature(&speaker_id);
@@ -1584,16 +1743,22 @@ impl Browser {
         let speaker = self.makers.audition_speaker.clone();
         self.assign_voice(&speaker, &audio, text.as_deref());
         if text.is_none() {
-            self.makers.notice = Some(
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some(
                 "No transcript beside the reference. reference_audio changed; reference_text stayed."
                     .into(),
-            );
+            )
+            };
         }
     }
 
     fn assign_voice(&mut self, speaker_id: &str, audio: &str, text: Option<&str>) {
         let Some(report) = self.project.draft.as_mut() else {
-            self.makers.notice = Some("Open project data before assigning a reference.".into());
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some("Open project data before assigning a reference.".into())
+            };
             return;
         };
         let Some(fields) = report
@@ -1603,7 +1768,10 @@ impl Browser {
             .find(|speaker| speaker["id"].as_str() == Some(speaker_id))
             .and_then(|speaker| speaker["fields"].as_object_mut())
         else {
-            self.makers.notice = Some("That speaker is not in the Voices draft.".into());
+            self.makers.notice = {
+                self.makers.notice_is_resolution_failure = false;
+                Some("That speaker is not in the Voices draft.".into())
+            };
             return;
         };
         match text {
@@ -1660,7 +1828,7 @@ impl Browser {
 
     fn paint_wave(&mut self, ui: &mut Ui, duration: f64, start: f64, end: f64, snap_words: bool) {
         if self.makers.wave.is_none() && self.makers.wave_rx.is_some() {
-            ui.label(t::text("Loading waveform…", t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text("Loading waveform…", t::CAPTION, t::text_muted()));
             return;
         }
         let envelope = match &self.makers.wave {
@@ -1669,7 +1837,7 @@ impl Browser {
                 ui.label(t::text(
                     format!("Cannot decode source audio: {error}"),
                     t::CAPTION,
-                    t::STATUS_FAILED,
+                    t::status_failed(),
                 ));
                 return;
             }
@@ -1677,7 +1845,7 @@ impl Browser {
                 ui.label(t::text(
                     "Waveform appears when the source can be decoded.",
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
                 return;
             }
@@ -1688,7 +1856,7 @@ impl Browser {
             egui::Sense::hover(),
         );
         ui.painter()
-            .rect_filled(rect, t::RADIUS_CONTROL, t::BG_CONTROL);
+            .rect_filled(rect, t::RADIUS_CONTROL, t::bg_control());
         let origin = self.makers.wave_origin;
         let bars = scriptcast_ui::waveform::bars_between(
             envelope,
@@ -1704,7 +1872,7 @@ impl Browser {
                     egui::pos2(x, rect.center().y - half),
                     egui::pos2(x, rect.center().y + half),
                 ],
-                egui::Stroke::new(t::WAVE_BAR, t::TEXT_MUTED),
+                egui::Stroke::new(t::WAVE_BAR, t::text_muted()),
             );
         }
         let x_at =
@@ -1714,7 +1882,7 @@ impl Browser {
             egui::pos2(x_at(end), rect.bottom()),
         );
         ui.painter()
-            .rect_filled(shade, t::RADIUS_CONTROL, t::BG_SELECTED);
+            .rect_filled(shade, t::RADIUS_CONTROL, t::bg_selected());
         let words = self.makers.words.clone();
         for (key, edge, x) in [("start", true, x_at(start)), ("end", false, x_at(end))] {
             let handle = egui::Rect::from_center_size(
@@ -1874,6 +2042,7 @@ enum Outcome {
     Calibration(CalibrateJson),
     Outliers(OutliersJson),
     Stress(StressJson),
+    Stutter(StutterJson),
 }
 
 fn apply_tool_json(kind: ToolKind, bytes: &[u8]) -> Result<Outcome, String> {
@@ -1886,6 +2055,7 @@ fn apply_tool_json(kind: ToolKind, bytes: &[u8]) -> Result<Outcome, String> {
         ToolKind::Calibrate => Outcome::Calibration(parse_tool(bytes)?),
         ToolKind::Outliers => Outcome::Outliers(parse_tool(bytes)?),
         ToolKind::Stress => Outcome::Stress(parse_tool(bytes)?),
+        ToolKind::Stutter => Outcome::Stutter(parse_tool(bytes)?),
     })
 }
 
@@ -1934,11 +2104,11 @@ fn step_row(ui: &mut Ui, current: u8) {
             let colour = if index == current {
                 t::accent()
             } else {
-                t::TEXT_MUTED
+                t::text_muted()
             };
             ui.label(t::text(label, t::BODY, colour));
             if index < 3 {
-                ui.label(t::text("·", t::BODY, t::TEXT_MUTED));
+                ui.label(t::text("·", t::BODY, t::text_muted()));
             }
         }
     });
@@ -1967,13 +2137,13 @@ fn flowing_words(ui: &mut Ui, words: &[TimedWord], span: Option<WordSpan>) -> Op
     job.wrap.max_width = ui.available_width();
     let plain = egui::TextFormat {
         font_id: t::font(t::BODY),
-        color: t::TEXT_PRIMARY,
+        color: t::text_primary(),
         ..Default::default()
     };
     let marked = egui::TextFormat {
         font_id: t::font(t::BODY),
-        color: t::TEXT_PRIMARY,
-        background: t::BG_SELECTED,
+        color: t::text_primary(),
+        background: t::bg_selected(),
         ..Default::default()
     };
     if lo <= hi {
@@ -2029,7 +2199,7 @@ fn reading_options(report: &Report, word: &str) -> Vec<(String, String)> {
 }
 
 fn labeled(ui: &mut Ui, label: &str, value: &mut String) {
-    ui.label(t::text(label, t::CAPTION, t::TEXT_MUTED));
+    ui.label(t::text(label, t::CAPTION, t::text_muted()));
     ui.add(egui::TextEdit::singleline(value).desired_width(ui.available_width()));
 }
 
@@ -2037,14 +2207,14 @@ fn meter(ui: &mut Ui, fraction: f64, danger: bool) {
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(t::METER_WIDTH, t::SPACE_4), egui::Sense::hover());
     ui.painter()
-        .rect_filled(rect, t::RADIUS_SEEK_TRACK, t::BG_CONTROL);
+        .rect_filled(rect, t::RADIUS_SEEK_TRACK, t::bg_control());
     let mut fill = rect;
     fill.max.x = rect.left() + rect.width() * fraction.clamp(0.0, 1.0) as f32;
     ui.painter().rect_filled(
         fill,
         t::RADIUS_SEEK_TRACK,
         if danger {
-            t::STATUS_FAILED
+            t::status_failed()
         } else {
             t::accent()
         },
@@ -2062,10 +2232,18 @@ fn paint_audition_card(
     let mut heard_wrap = 0.0;
     let mut heard_galley = 0.0;
     egui::Frame::new()
-        .fill(if win { t::BG_SELECTED } else { t::BG_SURFACE })
+        .fill(if win {
+            t::bg_selected()
+        } else {
+            t::bg_surface()
+        })
         .stroke(egui::Stroke::new(
             t::BORDER,
-            if win { t::accent() } else { t::BORDER_DEFAULT },
+            if win {
+                t::accent()
+            } else {
+                t::border_default()
+            },
         ))
         .corner_radius(t::RADIUS_CARD)
         .inner_margin(t::SPACE_12)
@@ -2080,7 +2258,7 @@ fn paint_audition_card(
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| candidate.reference.clone());
             ui.horizontal(|ui| {
-                ui.label(t::text(&file, t::BODY, t::TEXT_PRIMARY));
+                ui.label(t::text(&file, t::BODY, t::text_primary()));
                 if win {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(t::text("Winner", t::CAPTION, t::accent()));
@@ -2088,9 +2266,9 @@ fn paint_audition_card(
                 }
             });
             let colour = match mean_band(candidate.mean) {
-                MeanBand::High => t::STATUS_PASSED,
-                MeanBand::Mid => t::TEXT_PRIMARY,
-                MeanBand::Low => t::STATUS_WARNING,
+                MeanBand::High => t::status_passed(),
+                MeanBand::Mid => t::text_primary(),
+                MeanBand::Low => t::status_warning(),
             };
             ui.horizontal(|ui| {
                 ui.label(
@@ -2101,18 +2279,18 @@ fn paint_audition_card(
                 ui.label(t::text(
                     format!("{}/{} takes", candidate.clean, candidate.of_takes),
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
             });
             for take in &candidate.takes {
-                ui.label(t::text(&take.text, t::BODY, t::TEXT_PRIMARY));
-                ui.label(t::text("WHISPER HEARD", t::CAPTION, t::TEXT_MUTED));
+                ui.label(t::text(&take.text, t::BODY, t::text_primary()));
+                ui.label(t::text("WHISPER HEARD", t::CAPTION, t::text_muted()));
                 (heard_wrap, heard_galley) = paint_heard(ui, &take.text, &take.heard);
                 ui.horizontal(|ui| {
                     ui.label(t::text(
                         format!("score {:.0} · run {}", take.score * 100.0, take.run),
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                     let exists = Path::new(&take.wav).is_file();
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2153,7 +2331,7 @@ fn heard_job(sentence: &str, heard: &str, width: f32) -> egui::text::LayoutJob {
                 0.0,
                 egui::TextFormat {
                     font_id: t::font(t::BODY),
-                    color: t::TEXT_PRIMARY,
+                    color: t::text_primary(),
                     ..Default::default()
                 },
             );
@@ -2164,12 +2342,12 @@ fn heard_job(sentence: &str, heard: &str, width: f32) -> egui::text::LayoutJob {
             egui::TextFormat {
                 font_id: t::font(t::BODY),
                 color: if word.differs {
-                    t::STATUS_FAILED
+                    t::status_failed()
                 } else {
-                    t::TEXT_PRIMARY
+                    t::text_primary()
                 },
                 underline: if word.differs {
-                    egui::Stroke::new(t::BORDER, t::STATUS_FAILED)
+                    egui::Stroke::new(t::BORDER, t::status_failed())
                 } else {
                     egui::Stroke::NONE
                 },

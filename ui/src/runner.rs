@@ -3,7 +3,6 @@ use crate::{
     cli::{self, Resolved},
     episode::Episode,
 };
-use eframe::egui;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -33,6 +32,7 @@ pub enum Preset {
     RegenerateTurns(Vec<usize>),
     Verify,
     ReadAlong,
+    ReadAlongTurns(Vec<usize>),
     ClipTranscripts,
     SecondOpinion,
     ReviewStats,
@@ -54,6 +54,7 @@ impl Preset {
             Self::RegenerateTurns(_) => "regenerate-turns",
             Self::Verify => "verify",
             Self::ReadAlong => "read-along-timings",
+            Self::ReadAlongTurns(_) => "read-along-turns",
             Self::ClipTranscripts => "clip-transcripts",
             Self::SecondOpinion => "second-opinion",
             Self::ReviewStats => "review-stats",
@@ -61,7 +62,10 @@ impl Preset {
             Self::CutSegment(_) => "cut-segment",
         }
     }
-    pub fn label(&self) -> &'static str {
+    pub fn label(&self) -> std::borrow::Cow<'static, str> {
+        if let Self::ReadAlongTurns(turns) = self {
+            return format!("Read-along timings ({} turns)", turns.len()).into();
+        }
         match self {
             Self::Render => "Render",
             Self::Relayout(_) => "Relayout",
@@ -74,12 +78,14 @@ impl Preset {
             Self::RegenerateTurns(_) => "Regenerate selected",
             Self::Verify => "Verify",
             Self::ReadAlong => "Read-along timings",
+            Self::ReadAlongTurns(_) => unreachable!(),
             Self::ClipTranscripts => "Clip transcripts",
             Self::SecondOpinion => "Second opinion (failed turns)",
             Self::ReviewStats => "Review stats",
             Self::Repair(_) => "Repair",
             Self::CutSegment(_) => "Cut segment",
         }
+        .into()
     }
     pub fn command(&self) -> &'static str {
         match self {
@@ -88,7 +94,7 @@ impl Preset {
             Self::Mix => "scriptcast-mix",
             Self::TurnIndex => "scriptcast-turn-index",
             Self::Verify => "scriptcast-verify",
-            Self::ReadAlong => "scriptcast-word-timings",
+            Self::ReadAlong | Self::ReadAlongTurns(_) => "scriptcast-word-timings",
             Self::ClipTranscripts => "scriptcast-clip-transcribe",
             Self::SecondOpinion => "scriptcast-verify-ensemble",
             Self::ReviewStats => "scriptcast-review-stats",
@@ -99,7 +105,7 @@ impl Preset {
     }
     pub fn turns(&self) -> Vec<usize> {
         match self {
-            Self::RegenerateTurns(t) | Self::Repair(Some(t)) => t.clone(),
+            Self::RegenerateTurns(t) | Self::Repair(Some(t)) | Self::ReadAlongTurns(t) => t.clone(),
             _ => vec![],
         }
     }
@@ -119,6 +125,7 @@ impl Preset {
             "regenerate-turns" | "regenerate-selected" => Ok(Self::RegenerateTurns(turns)),
             "verify" => Ok(Self::Verify),
             "read-along-timings" => Ok(Self::ReadAlong),
+            "read-along-turns" => Ok(Self::ReadAlongTurns(turns)),
             "clip-transcripts" => Ok(Self::ClipTranscripts),
             "second-opinion" => Ok(Self::SecondOpinion),
             "review-stats" => Ok(Self::ReviewStats),
@@ -144,6 +151,8 @@ impl Preset {
     }
 }
 pub type Commands = BTreeMap<String, Result<Resolved, String>>;
+/// Callback used to notify an embedding UI (or other consumer) about job output.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 pub struct Discovery {
     pub commands: Commands,
     pub skipped: Vec<crate::cli::Skip>,
@@ -153,7 +162,7 @@ pub fn preset_label(name: &str) -> String {
         return "Regenerate edited turns".into();
     }
     Preset::parse(name, vec![])
-        .map(|preset| preset.label().to_owned())
+        .map(|preset| preset.label().into_owned())
         .unwrap_or_else(|_| name.to_owned())
 }
 #[derive(Clone, Debug)]
@@ -299,12 +308,18 @@ impl JobSpec {
                 "--transcript".into(),
                 script.as_os_str().into(),
             ]),
-            Preset::ReadAlong | Preset::ClipTranscripts | Preset::SecondOpinion => {
+            Preset::ReadAlong
+            | Preset::ReadAlongTurns(_)
+            | Preset::ClipTranscripts
+            | Preset::SecondOpinion => {
                 args.extend([
                     e.dir.clone().into_os_string(),
                     "--script".into(),
                     script.as_os_str().into(),
                 ]);
+                if let Preset::ReadAlongTurns(turns) = p {
+                    args.extend(["--turns".into(), compact_ranges(turns).into()]);
+                }
             }
             Preset::ReviewStats => {
                 let voices = e
@@ -384,7 +399,7 @@ impl JobSpec {
         }
         let derived = match p {
             Preset::Verify => Some("stress.json"),
-            Preset::ReadAlong => Some("word_timings.json"),
+            Preset::ReadAlong | Preset::ReadAlongTurns(_) => Some("word_timings.json"),
             Preset::ClipTranscripts => Some("clip_transcripts.json"),
             Preset::SecondOpinion => Some("stress_ensemble.json"),
             _ => None,
@@ -480,12 +495,28 @@ pub enum JobState {
     Failed(Option<i32>),
     Canceled,
 }
+
+pub fn follow_up_after(
+    preset: &Preset,
+    state: JobState,
+    word_timings_exists: bool,
+) -> Option<Preset> {
+    if state != JobState::Complete || !word_timings_exists {
+        return None;
+    }
+    match preset {
+        Preset::RegenerateTurns(rows) | Preset::Repair(Some(rows)) if !rows.is_empty() => {
+            Some(Preset::ReadAlongTurns(rows.clone()))
+        }
+        _ => None,
+    }
+}
 pub struct Job {
     pub receiver: Receiver<JobEvent>,
     child: Arc<Mutex<Option<Child>>>,
 }
 impl Job {
-    pub fn start(spec: &JobSpec, ctx: egui::Context) -> Result<Self, String> {
+    pub fn start(spec: &JobSpec, waker: Waker) -> Result<Self, String> {
         let mut command = std::process::Command::new(&spec.program);
         command
             .args(&spec.args)
@@ -517,14 +548,14 @@ impl Job {
             stdout,
             Stream::Stdout,
             tx.clone(),
-            ctx.clone(),
+            waker.clone(),
             exited.clone(),
         );
         let b = read_pipe(
             stderr,
             Stream::Stderr,
             tx.clone(),
-            ctx.clone(),
+            waker.clone(),
             exited.clone(),
         );
         std::thread::spawn(move || {
@@ -549,7 +580,7 @@ impl Job {
             let _ = b.join();
             worker.lock().unwrap().take();
             let _ = tx.send(JobEvent::Exited(code));
-            ctx.request_repaint();
+            waker();
         });
         Ok(Self { receiver, child })
     }
@@ -564,7 +595,7 @@ fn read_pipe(
     mut pipe: impl Read + std::os::fd::AsRawFd + Send + 'static,
     stream: Stream,
     tx: mpsc::Sender<JobEvent>,
-    ctx: egui::Context,
+    waker: Waker,
     exited: Arc<AtomicBool>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
@@ -598,7 +629,7 @@ fn read_pipe(
                             .trim_end_matches(['\r', '\n'])
                             .to_owned();
                         let _ = tx.send(JobEvent::Line(stream, line));
-                        ctx.request_repaint();
+                        waker();
                     }
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,

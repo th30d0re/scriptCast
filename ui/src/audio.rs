@@ -264,6 +264,55 @@ impl AudioOut {
     /// Stop the current player and play `wavs` (one per segment) in order.
     /// A missing or undecodable file is an `Err` naming the path.
     pub fn play(&mut self, turn: usize, wavs: &[PathBuf]) -> Result<(), String> {
+        self.load(turn, wavs, false)
+    }
+
+    /// Load a turn at rest so a later `resume` starts from a requested seek.
+    /// Used by review notes: jumping to a note must not make sound.
+    pub fn prepare_paused(&mut self, turn: usize, wavs: &[PathBuf]) -> Result<(), String> {
+        self.load(turn, wavs, true)
+    }
+
+    /// Load at the segment containing a manifest playhead. This avoids
+    /// rodio's limitation that a seek cannot cross queued source boundaries.
+    pub fn prepare_paused_at(
+        &mut self,
+        turn: usize,
+        wavs: &[PathBuf],
+        segment: usize,
+        within_segment: Duration,
+        concatenated_position: Duration,
+    ) -> Result<(), String> {
+        self.stop();
+        if wavs.is_empty() || segment >= wavs.len() {
+            return Err(format!("turn {turn} has no audio segment {segment}"));
+        }
+        let player = Player::connect_new(self.sink.mixer());
+        let mut total = Duration::ZERO;
+        for (index, path) in wavs.iter().enumerate() {
+            let (source, duration) = pcm_source(path, None, None, self.stream_rate)?;
+            total += duration;
+            if index >= segment {
+                player.append(source);
+            }
+        }
+        if self.muted {
+            player.set_volume(0.0);
+        }
+        player.pause();
+        player
+            .try_seek(within_segment)
+            .map_err(|error| format!("Could not seek note audio: {error}"))?;
+        self.queue.clear();
+        self.queue.push(turn, total.max(self.fallback_duration));
+        self.player = Some(player);
+        self.base = concatenated_position;
+        self.started = Instant::now();
+        self.paused_at = Some(concatenated_position);
+        Ok(())
+    }
+
+    fn load(&mut self, turn: usize, wavs: &[PathBuf], paused: bool) -> Result<(), String> {
         self.stop();
         if wavs.is_empty() {
             return Err(format!("turn {turn} has no audio segments"));
@@ -278,7 +327,11 @@ impl AudioOut {
         if self.muted {
             player.set_volume(0.0);
         }
-        player.play();
+        if paused {
+            player.pause();
+        } else {
+            player.play();
+        }
         let dur = if total > Duration::ZERO {
             total
         } else {
@@ -289,7 +342,7 @@ impl AudioOut {
         self.player = Some(player);
         self.base = Duration::ZERO;
         self.started = Instant::now();
-        self.paused_at = None;
+        self.paused_at = paused.then_some(Duration::ZERO);
         Ok(())
     }
 

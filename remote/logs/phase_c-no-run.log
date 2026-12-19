@@ -1,0 +1,6 @@
+   Compiling fd-lock v4.0.0 (/Users/emmanuel/Dev/Tools/scriptCast-w-remote-c/vendor/fd-lock)
+   Compiling scriptcast-ui v0.23.1 (/Users/emmanuel/Dev/Tools/scriptCast-w-remote-c/ui)
+   Compiling scriptcast-remote v0.1.0 (/Users/emmanuel/Dev/Tools/scriptCast-w-remote-c/remote)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.97s
+  Executable tests/phase_a.rs (remote/target/debug/deps/phase_a-e35fa6812fe931e3)
+  Executable tests/phase_c.rs (remote/target/debug/deps/phase_c-d9e69b0b92e5a5db)

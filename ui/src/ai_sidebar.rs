@@ -145,11 +145,11 @@ impl AiSidebar {
         if self.hidden {
             return;
         }
-        ui.painter().rect_filled(rect, 0, t::BG_SURFACE);
+        ui.painter().rect_filled(rect, 0, t::bg_surface());
         ui.painter().vline(
             rect.right() - 0.5,
             rect.y_range(),
-            egui::Stroke::new(1.0, t::BORDER_DEFAULT),
+            egui::Stroke::new(1.0, t::border_default()),
         );
         let inner = rect.shrink2(vec2(t::SPACE_12, t::SPACE_10));
         let mut ui = ui.new_child(UiBuilder::new().max_rect(if self.expanded {
@@ -160,7 +160,7 @@ impl AiSidebar {
         if !self.expanded {
             ui.vertical_centered(|ui| {
                 if ui
-                    .add(egui::Button::new(t::text("»", t::TEXT_15, t::TEXT_MUTED)).frame(false))
+                    .add(egui::Button::new(t::text("»", t::TEXT_15, t::text_muted())).frame(false))
                     .on_hover_text("Show assistant")
                     .clicked()
                 {
@@ -169,7 +169,7 @@ impl AiSidebar {
                 let colour = if self.enabled {
                     t::accent()
                 } else {
-                    t::TEXT_SUBTLE
+                    t::text_subtle()
                 };
                 ui.label(
                     egui::RichText::new("AI")
@@ -181,7 +181,7 @@ impl AiSidebar {
         }
         ui.horizontal(|ui| {
             if ui
-                .add(egui::Button::new(t::text("«", t::TEXT_15, t::TEXT_MUTED)).frame(false))
+                .add(egui::Button::new(t::text("«", t::TEXT_15, t::text_muted())).frame(false))
                 .on_hover_text("Hide assistant")
                 .clicked()
             {
@@ -207,7 +207,7 @@ impl AiSidebar {
         let mut dictate = false;
         let describe = self.client.describe();
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.label(t::text(describe, t::TEXT_11, t::TEXT_SUBTLE));
+            ui.label(t::text(describe, t::TEXT_11, t::text_subtle()));
             ui.horizontal(|ui| {
                 dictate = t::secondary_button(ui, "Dictate", None, enabled)
                     .on_hover_text("Speech to text with mlx-whisper")
@@ -238,7 +238,7 @@ impl AiSidebar {
                             ui.label(t::text(
                                 "Requests you send here are queued for the Laya router.",
                                 t::TEXT_13,
-                                t::TEXT_SUBTLE,
+                                t::text_subtle(),
                             ));
                         }
                         for message in &self.messages {
@@ -260,8 +260,8 @@ impl AiSidebar {
 
 fn message_card(ui: &mut Ui, message: &Message) {
     let fill = match message.author {
-        Author::You(_) => t::BG_SELECTED,
-        Author::Router => t::BG_RAISED,
+        Author::You(_) => t::bg_selected(),
+        Author::Router => t::bg_raised(),
     };
     egui::Frame::new()
         .fill(fill)
@@ -279,15 +279,15 @@ fn message_card(ui: &mut Ui, message: &Message) {
                 ui.label(
                     egui::RichText::new(who)
                         .font(t::bold(t::TEXT_11))
-                        .color(t::TEXT_MUTED),
+                        .color(t::text_muted()),
                 );
                 if let Some(status) = &message.status {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(t::text(status, t::TEXT_11, t::STATUS_WARNING));
+                        ui.label(t::text(status, t::TEXT_11, t::status_warning()));
                     });
                 }
             });
-            ui.add(egui::Label::new(t::text(&message.text, t::TEXT_13, t::TEXT_PRIMARY)).wrap());
+            ui.add(egui::Label::new(t::text(&message.text, t::TEXT_13, t::text_primary())).wrap());
         });
 }
 

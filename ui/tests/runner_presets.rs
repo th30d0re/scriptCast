@@ -9,6 +9,62 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+
+fn noop_waker() -> Waker {
+    std::sync::Arc::new(|| {})
+}
+
+#[test]
+fn partial_read_along_args_and_follow_up_decisions() {
+    let tmp = Scratch::new();
+    let e = tmp.fixture();
+    let preset = Preset::ReadAlongTurns(vec![1, 2, 3]);
+    std::fs::write(e.dir.join("word_timings.json"), "{}").unwrap();
+    let spec = JobSpec::from_preset(&preset, &e, &commands()).unwrap();
+    assert_eq!(
+        args(&spec),
+        [
+            e.dir.display().to_string(),
+            "--script".into(),
+            e.script_path.as_ref().unwrap().display().to_string(),
+            "--turns".into(),
+            "1-3".into()
+        ]
+    );
+    assert_eq!(spec.program.file_name().unwrap(), "scriptcast-word-timings");
+    assert_eq!(spec.overwrites, [e.dir.join("word_timings.json")]);
+    assert_eq!(preset.label(), "Read-along timings (3 turns)");
+    assert_eq!(
+        Preset::parse("read-along-turns", vec![1, 2, 3]).unwrap(),
+        preset
+    );
+    for source in [
+        Preset::RegenerateTurns(vec![1, 2, 3]),
+        Preset::Repair(Some(vec![1, 2, 3])),
+    ] {
+        assert_eq!(
+            follow_up_after(&source, JobState::Complete, true),
+            Some(preset.clone())
+        );
+        assert_eq!(follow_up_after(&source, JobState::Complete, false), None);
+        for state in [
+            JobState::Failed(Some(1)),
+            JobState::Canceled,
+            JobState::Running,
+        ] {
+            assert_eq!(follow_up_after(&source, state, true), None);
+        }
+    }
+    for source in [
+        Preset::Repair(None),
+        Preset::ReadAlong,
+        preset,
+        Preset::Verify,
+        Preset::Render,
+    ] {
+        assert_eq!(follow_up_after(&source, JobState::Complete, true), None);
+    }
+}
 fn commands() -> Commands {
     [
         "scriptcast",
@@ -130,12 +186,8 @@ fn metadata_and_hash_gates() {
                 .contains("Script changed")
         );
     }
-    let forced = JobSpec::from_preset_matching_script(
-        &Preset::RegenerateTurns(vec![1]),
-        &e,
-        &c,
-    )
-    .unwrap();
+    let forced =
+        JobSpec::from_preset_matching_script(&Preset::RegenerateTurns(vec![1]), &e, &c).unwrap();
     assert!(forced.args.iter().any(|arg| arg == "--regenerate-turns"));
     assert!(forced.args.iter().any(|arg| arg == "1"));
     assert!(!forced.args.iter().any(|arg| arg == "--precision-insert"));
@@ -185,7 +237,7 @@ fn process_spec(program: &str, args: Vec<OsString>) -> (Scratch, JobSpec) {
 #[test]
 fn echo_streams_before_exit_and_sleep_cancels() {
     let (_tmp, s) = process_spec("/bin/echo", vec!["streamed".into()]);
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     assert!(matches!(
         job.receiver.recv_timeout(Duration::from_secs(2)).unwrap(),
         JobEvent::Line(Stream::Stdout, s) if s == "streamed"
@@ -195,7 +247,7 @@ fn echo_streams_before_exit_and_sleep_cancels() {
         JobEvent::Exited(Some(0))
     ));
     let (_tmp, s) = process_spec("/bin/sleep", vec!["10".into()]);
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     let start = Instant::now();
     job.cancel();
     assert!(matches!(
@@ -213,7 +265,7 @@ fn stdin_is_null_environment_is_injected_and_stderr_drains() {
             "read value; test $? -ne 0 || exit 3; printf '%s\\n' \"$PATH\"; printf 'last error\\n' >&2".into(),
         ],
     );
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     let mut lines = vec![];
     loop {
         match job.receiver.recv_timeout(Duration::from_secs(2)).unwrap() {
@@ -294,7 +346,7 @@ fn inherited_pipes_cannot_hold_exit_or_leave_readers_running() {
         ],
     );
     let start = Instant::now();
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     let mut lines = vec![];
     loop {
         match job.receiver.recv_timeout(Duration::from_secs(1)).unwrap() {
@@ -323,7 +375,7 @@ fn all_buffered_lines_and_unterminated_tail_precede_exit() {
             "i=0; while [ $i -lt 2000 ]; do echo $i; i=$((i+1)); done; printf final >&2".into(),
         ],
     );
-    let job = Job::start(&s, eframe::egui::Context::default()).unwrap();
+    let job = Job::start(&s, noop_waker()).unwrap();
     let mut stdout = vec![];
     let mut stderr = vec![];
     loop {
@@ -338,4 +390,46 @@ fn all_buffered_lines_and_unterminated_tail_precede_exit() {
     }
     assert_eq!(stdout, (0..2000).map(|n| n.to_string()).collect::<Vec<_>>());
     assert_eq!(stderr, ["final"]);
+}
+
+#[test]
+fn read_along_only_confirms_and_checkpoints_existing_timings() {
+    let tmp = Scratch::new();
+    let e = tmp.fixture();
+    let c = commands();
+    let spec = JobSpec::from_preset(&Preset::ReadAlong, &e, &c).unwrap();
+    assert!(!spec.synthesizes);
+    assert!(!spec.needs_confirmation());
+    assert_eq!(
+        args(&spec),
+        [
+            e.dir.display().to_string(),
+            "--script".into(),
+            e.script_path.as_ref().unwrap().display().to_string()
+        ]
+    );
+    assert_eq!(
+        Preset::safe_run("read-along-timings").unwrap(),
+        Preset::ReadAlong
+    );
+    let path = e.dir.join("word_timings.json");
+    std::fs::write(&path, b"old timings").unwrap();
+    let spec = JobSpec::from_preset(&Preset::ReadAlong, &e, &c).unwrap();
+    assert!(spec.needs_confirmation());
+    assert_eq!(spec.overwrites, vec![path.clone()]);
+    let files = scriptcast_ui::checkpoint::plan_files(&Preset::ReadAlong, &e).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, path);
+    let checkpoint = scriptcast_ui::checkpoint::create(
+        &e.dir,
+        Preset::ReadAlong.name(),
+        spec.argv(),
+        vec![],
+        &files,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(checkpoint.dir.join("word_timings.json")).unwrap(),
+        b"old timings"
+    );
 }

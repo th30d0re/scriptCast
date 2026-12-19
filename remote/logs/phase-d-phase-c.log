@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.29s
+     Running tests/phase_c.rs (remote/target/debug/deps/phase_c-41107d08545d7cd7)
+
+running 1 test
+test phase_c_job_control_contract ... FAILED
+
+failures:
+
+---- phase_c_job_control_contract stdout ----
+
+thread 'phase_c_job_control_contract' (542743) panicked at tests/phase_c.rs:29:71:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    phase_c_job_control_contract
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test phase_c`

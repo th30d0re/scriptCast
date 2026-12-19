@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.0] - Unreleased
 
 ### Added
+- Phoneme-based within-word stutter checks in `scriptcast-stutter`, episode verification and repair, and the macOS turn menu and verification report.
 - A native full-window Mix editor for text-anchored overlays, per-turn gain, rendering, and stitched/mixed A/B playback.
 - The native Voices form now supports Tone speakers with a required voice description and an optional, separate character profile.
 - Tone TTS (`engine: tone`) through the local Qwen3 VoiceDesign checkpoint, with per-speech `[tone:…]` voice descriptions and a persistent `scriptcast-tone` worker.

@@ -88,6 +88,25 @@ pub fn watched_outcome(exit: Option<i32>, terminal_ok: bool, canceled: bool) -> 
         Watched::Failed
     }
 }
+/// Verify exits 1 when it flags turns. That is a result for the Verify tab,
+/// not a crash. Returns the flagged count from the report line.
+pub fn flagged_turns(preset: &str, log: &str) -> Option<usize> {
+    if !preset.starts_with("verify") {
+        return None;
+    }
+    log.lines().find_map(|line| {
+        let (count, _) = line.trim().split_once(" turn(s) flagged")?;
+        count.trim().parse().ok()
+    })
+}
+
+/// A failure recorded more than a day ago is history, not news for this window.
+pub fn is_stale(started: &str) -> bool {
+    chrono::DateTime::parse_from_rfc3339(started)
+        .map(|when| chrono::Utc::now().signed_duration_since(when) > chrono::Duration::hours(24))
+        .unwrap_or(false)
+}
+
 pub fn failure_banner(preset: &str, log: &str) -> String {
     let line = log
         .lines()
@@ -429,4 +448,28 @@ fn supports_progress(preset: &str, pipeline: bool) -> bool {
                 | "regenerate-edited"
                 | "detect-changes"
         )
+}
+
+#[cfg(test)]
+mod flagged_tests {
+    use super::*;
+
+    #[test]
+    fn verify_report_line_gives_the_flagged_count_and_others_do_not() {
+        let log =
+            "noise\n45 turn(s) flagged (score < 0.9). Re-check:\n  --model small --turns 1,2\n";
+        assert_eq!(flagged_turns("verify", log), Some(45));
+        assert_eq!(flagged_turns("render", log), None);
+        assert_eq!(
+            flagged_turns("verify", "Traceback (most recent call last)"),
+            None
+        );
+    }
+
+    #[test]
+    fn old_failures_are_stale_and_recent_ones_are_not() {
+        assert!(is_stale("2026-10-28T21:37:36.844618+00:00"));
+        assert!(!is_stale(&chrono::Utc::now().to_rfc3339()));
+        assert!(!is_stale("not a date"));
+    }
 }

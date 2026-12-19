@@ -74,17 +74,30 @@ The native macOS app is `scriptcast-ui`, a Rust window. It opens a project, lays
 
 A tour of a real 99-turn, 17-minute episode. Click it for the video.
 
-![A 17-minute episode open in scriptcast-ui: waveform timeline, segment markers, and the selected turn](assets/readme/app-1.png)
+![Episode workspace: a chat transcript with a verification failure opened inside its bubble, the selected turn, and the timeline with a note-at-playhead button](assets/readme/app-transcript.png)
 
-![The verification inspector for a selected turn](assets/readme/app-3.png)
+The episode window. The transcript reads as a conversation, one bubble per turn. Verification sits on the turn it checks: when the checker hears something other than the script, the heard text opens inside the bubble with **Sounds right** and **I heard...** buttons for your own verdict. The side panel is the turn you have selected, with read-along highlighting while it plays.
 
-![Episode workspace: a timeline of speaker turns, a table with verification, and the selected turn](ui/tests/snapshots/selected_turn.png)
+![Notes tab: open review notes with timestamps and Done, Edit, and Delete buttons, and note markers on the timeline](assets/readme/app-notes.png)
 
-The episode window. Turns sit on a timeline and in a table. Verification is per turn, and the side panel is the turn you have selected.
+Review notes. Press **N** anywhere to drop a note at the playhead. Hold **N** to dictate it with on-device Phonon speech recognition; the microphone records only while the key is down and playback stays paused. Each note keeps its timestamp, turn, and speaker, and shows as a marker on the timeline. The Notes tab lists open notes, and **Send open notes** hands them to a CLI agent (Claude, Codex, Kimi, Gemini, or Cursor) as one batch.
 
-![Project voices: a speaker list and the selected speaker's engine, reference audio, and speed](ui/tests/snapshots/voices.png)
+![The assistant sidebar open beside the transcript](assets/readme/app-assistant.png)
+
+The assistant sidebar sits behind **Settings > Experimental**. It queues requests for the router that will route script and render edits.
+
+![Project voices: a speaker list and the selected speaker's engine, reference audio, and speed](assets/readme/app-voices.png)
 
 The project window. Each speaker has an engine, a voice or a reference clip, and a speed.
+
+Also in the app:
+
+- **Review supercut:** verify only the turns that changed since the last pass, without a full verification run.
+- **Regenerate and re-time:** regenerating a turn redoes its word timings, and the picture follows the new clock.
+- **Live refresh:** the open episode reloads when its files change on disk.
+- **Resizable picture and full screen:** the video pane resizes, and Note and Dictate work in full screen.
+- **Final Cut Pro export:** one button writes the timeline, with audio clips named by turn and speaker, and opens it in Final Cut Pro.
+- **OLED theme:** true black window, Lexend type, and one accent per state.
 
 Apple Silicon builds are on the [releases page](https://github.com/th30d0re/scriptCast/releases). Unzip `scriptCast.app`, move it to Applications, and open it. The first time, if macOS blocks an unidentified developer, right-click the app and choose Open.
 
@@ -253,6 +266,7 @@ flowchart TD
 | `scriptcast-turn-index` | Write TURN_INDEX.csv for a rendered episode. |
 | `scriptcast-outliers` | Flag turns whose rendered audio does not match the text it was given. `--json` prints one object of outliers. |
 | `scriptcast-stress` | Check that rendered heteronyms were spoken in the reading the script needs (judge one heteronym in one WAV). `--json` prints one object. |
+| `scriptcast-stutter` | Find repeated runs of three or more phonemes inside words. Accepts the WAVs of one text plus `--text`, or a JSON `--manifest`; `--json` prints one object. |
 | `scriptcast-clip` | Cut an archival excerpt by naming its first and last words. `--words-json` prints word timings; `--json` registers and prints the entry. |
 | `scriptcast-reference` | Turn a raw recording into a voice reference clip and its exact transcript. `--candidates-json` lists sentence runs; `--json` writes an exact span. |
 | `scriptcast-audition` | Score a candidate reference clip on how reliably it clones (render candidate references against a speaker). `--json` requires `--keep` and prints the scores. |

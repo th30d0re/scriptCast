@@ -244,6 +244,7 @@ fn canceled_load_stops_before_opening_metadata() {
 #[test]
 fn repetition_is_nullable_text_and_missing_fields_remain_optional() {
     let e = Episode::load(&fixture()).unwrap();
+    assert!(e.turns[0].verify.as_ref().unwrap().stutters.is_empty());
     assert_eq!(e.turns[0].verify.as_ref().unwrap().repetition, None);
     assert_eq!(
         e.turns[1].verify.as_ref().unwrap().repetition.as_deref(),

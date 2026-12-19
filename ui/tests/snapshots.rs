@@ -20,28 +20,32 @@ struct Slot {
 }
 
 fn harness(args: Vec<OsString>) -> Harness<'static, Slot> {
-    let mut harness = Harness::builder()
+    harness_with_renderer(args, true)
+}
+
+fn harness_with_renderer(args: Vec<OsString>, wgpu: bool) -> Harness<'static, Slot> {
+    let builder = Harness::builder()
         .with_size(SIZE)
-        .with_pixels_per_point(1.0)
-        .wgpu()
-        .build_ui_state(
-            move |ui, slot: &mut Slot| {
-                // Named faces are only visible on the frame after `set_fonts`.
-                if !slot.fonts {
-                    scriptcast_ui::theme::apply(ui.ctx());
-                    slot.fonts = true;
-                    return;
-                }
-                if slot.app.is_none() {
-                    slot.app = Some(Browser::for_harness(ui.ctx(), args.clone()));
-                }
-                slot.app.as_mut().unwrap().harness_frame(ui);
-            },
-            Slot {
-                fonts: false,
-                app: None,
-            },
-        );
+        .with_pixels_per_point(1.0);
+    let builder = if wgpu { builder.wgpu() } else { builder };
+    let mut harness = builder.build_ui_state(
+        move |ui, slot: &mut Slot| {
+            // Named faces are only visible on the frame after `set_fonts`.
+            if !slot.fonts {
+                scriptcast_ui::theme::apply(ui.ctx());
+                slot.fonts = true;
+                return;
+            }
+            if slot.app.is_none() {
+                slot.app = Some(Browser::for_harness(ui.ctx(), args.clone()));
+            }
+            slot.app.as_mut().unwrap().harness_frame(ui);
+        },
+        Slot {
+            fonts: false,
+            app: None,
+        },
+    );
     // Waveform peaks arrive on a worker. Wait, then paint the settled frame.
     std::thread::sleep(std::time::Duration::from_millis(200));
     harness.run_steps(4);
@@ -107,6 +111,13 @@ fn selected_turn() {
 }
 
 #[test]
+fn notes_panel_has_send_to_agent_row() {
+    let harness = harness_with_renderer(episode_args(&["--inspector", "notes"]), false);
+    assert_eq!(harness.get_all_by_label("Send 0 open notes").count(), 1);
+    assert_inside_window(&harness);
+}
+
+#[test]
 fn inline_row_editor() {
     let mut harness = harness(episode_args(&["--tag-toolbar", "1", "--edit-mode", "row"]));
     let inputs: Vec<_> = harness
@@ -129,6 +140,37 @@ fn inline_row_editor() {
     );
     harness.snapshot("inline_row_editor");
     assert_inside_window(&harness);
+}
+
+/// Save and Cancel sit at the bottom of the inline editor row. The next
+/// turn's row is a click target laid out after them, so if the editor row is
+/// shorter than what it draws, that row covers the buttons' lower edge and
+/// takes their clicks. Every point of both buttons must hit the button.
+#[test]
+fn inline_row_editor_actions_take_clicks() {
+    use eframe::egui::{Event, pos2};
+    let mut harness = harness(episode_args(&["--tag-toolbar", "1", "--edit-mode", "row"]));
+    for label in ["Save and regenerate", "Cancel"] {
+        let rect = harness.get_by_label(label).rect();
+        let mut y = rect.top() + 0.5;
+        while y < rect.bottom() {
+            for x in [rect.left() + 2.0, rect.center().x, rect.right() - 2.0] {
+                harness.event(Event::PointerMoved(pos2(x, y)));
+                harness.run_steps(2);
+                let ctx = harness.ctx.clone();
+                let ids: Vec<_> = ctx.interaction_snapshot(|i| i.hovered.iter().copied().collect());
+                let hovered: Vec<_> = ids
+                    .into_iter()
+                    .filter_map(|id| ctx.read_response(id).map(|r| r.rect))
+                    .collect();
+                assert!(
+                    hovered.contains(&rect),
+                    "{label} at ({x}, {y}) hits {hovered:?}, not its own rect {rect:?}"
+                );
+            }
+            y += 1.0;
+        }
+    }
 }
 
 #[test]
@@ -236,4 +278,45 @@ fn ai_sidebar() {
     harness.get_by_label("queued");
     harness.snapshot("ai_sidebar");
     assert_inside_window(&harness);
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn notes_tab_with_notes() {
+    let dir = std::env::temp_dir().join("scriptcast-notes-snapshot");
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_dir(&std::path::PathBuf::from(fixture("episode_small")), &dir);
+    let note = |id: &str, turn: u64, ms: u64, speaker: &str, line: &str, text: &str, status: &str| {
+        format!(
+            r#"{{"id":"{id}","turn_id":"turn-{turn}","turn":{turn},"offset_ms":{ms},"ms":{ms},"speaker":"{speaker}","line":"{line}","text":"{text}","status":"{status}","created":"2026-01-01T00:00:00Z"}}"#
+        )
+    };
+    let notes = [
+        note("n1", 1, 120, "Alice", "Hello, world.", "Hold the pause a beat longer after the greeting.", "open"),
+        note("n2", 2, 320, "Bob", "Two chunks in order.", "The second chunk rushes. Slow it down.", "open"),
+        note("n3", 3, 700, "Alice", "Not checked yet.", "Ending reads flat.", "done"),
+    ];
+    std::fs::write(
+        dir.join("notes.json"),
+        format!(r#"{{"version":1,"notes":[{}]}}"#, notes.join(",")),
+    )
+    .unwrap();
+    let args = vec![
+        dir.clone().into_os_string(),
+        OsString::from("--inspector"),
+        OsString::from("notes"),
+    ];
+    shot("notes_tab", args);
 }

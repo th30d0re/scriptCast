@@ -3,12 +3,26 @@ use std::process::Command;
 
 fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let git_meta = manifest_dir.join("..").join(".git");
-    if git_meta.is_dir() {
-        println!("cargo:rerun-if-changed={}", git_meta.join("HEAD").display());
-    } else {
-        println!("cargo:rerun-if-changed={}", git_meta.display());
+    // In a linked worktree `.git` is a file and HEAD lives elsewhere, so ask git
+    // where HEAD and the index are. Watching `src` catches edits that make the
+    // tree dirty without touching either.
+    for name in ["HEAD", "index"] {
+        let path = Command::new("git")
+            .args(["rev-parse", "--git-path", name])
+            .current_dir(&manifest_dir)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .map(|text| manifest_dir.join(text.trim()));
+        if let Some(path) = path {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
     }
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest_dir.join("src").display()
+    );
 
     let short = Command::new("git")
         .args(["rev-parse", "--short", "HEAD"])

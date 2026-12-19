@@ -1,0 +1,46 @@
+Session log: /Users/emmanuel/Library/Mobile Documents/iCloud~md~obsidian/Documents/Root/AI Session Logs/workers/20261116T035327Z-agy-gemini-3.8-flash-high-remote-research.md
+Registry: briefs/remote-control/researcher live (1268 proxy tokens)
+Dispatched agy (gemini-3.8-flash-high). Session ID: 5cc8f966-3987-4af9-9718-93a9992f87aa
+I have completed the platform research for **scriptCast Remote** and written the verified findings to [findings.md](file:///Users/emmanuel/Dev/Tools/scriptCast/plans/Remote_Control/research/findings.md), along with the required session log in [.session-log.md](file:///Users/emmanuel/Dev/Tools/scriptCast/.session-log.md).
+
+### Summary of Key Findings
+
+1. **Tailscale Serve Identity (`## Q1`)**:
+   - `Tailscale-User-Login`, `Tailscale-User-Name`, `Tailscale-User-Profile-Pic`, and `X-Forwarded-For` carry identity and are present on all HTTP requests and WebSocket upgrade requests.
+   - **No** node identity header exists (`Tailscale-Node-*` does not exist), and tagged nodes have user identity headers suppressed.
+   - Headers cannot be spoofed through `serve` because `delHeaderVariants` strips client-provided variants, provided the local service binds strictly to `127.0.0.1`.
+   - Exact command: `tailscale serve --bg --https=443 http://127.0.0.1:8790`. It persists across reboots in `tailscaled`.
+
+2. **Serve vs. Direct Bind (`## Q2`)**:
+   - With Serve, the launchd agent needs no special startup coordination; `127.0.0.1` is immediately available, and connections route once Tailscale comes up.
+   - Direct bind to `100.x` fails with `EADDRNOTAVAIL` (errno 49) if Tailscale isn't ready. Mapping peer IPs via `tailscale whois --json` costs 10–50 ms per connection; direct LocalAPI queries are in-memory (sub-millisecond). Tailscale recommends **Serve**.
+   - On macOS, neither GUI client uses `/var/run/tailscaled.socket`. The Mac App Store variant (`macos`) requires dynamic port discovery via `lsof` on `IPNExtension` due to sandboxing; the Standalone variant (`macsys`) uses `/Library/Tailscale/ipnport` and `sameuserproof`.
+
+3. **App Transport Security (`## Q3`)**:
+   - ATS blocks plaintext `http://` and `ws://` to `100.64.0.0/10` by default; CGNAT space is not reliably covered by `NSAllowsLocalNetworking` alone, requiring `NSExceptionDomains` with CIDR/IP on iOS 17+.
+   - Connecting to `*.ts.net` via HTTPS/WSS uses Let's Encrypt certificates (`ISRG Root X1`), which satisfy default ATS criteria out of the box with **zero** `NSAppTransportSecurity` keys needed.
+   - Personal developer / Ad Hoc builds do not undergo App Review.
+
+4. **AVPlayer HTTP Range Playback (`## Q4`)**:
+   - AVPlayer requires `206 Partial Content` with `Accept-Ranges: bytes`, `Content-Range`, `Content-Length` (slice length), and `Content-Type: audio/wav`.
+   - `AVURLAssetHTTPHeaderFieldsKey` is **private API** (App Store rejection risk). Authentication should use query parameters (`?token=...`), `AVAssetResourceLoaderDelegate`, or transparent Tailscale network security.
+   - `tower-http` (`0.7.1`) `ServeFile`/`ServeDir` fully implements RFC 9110 range requests, honors `If-Range`, and sets `audio/wav` via `mime_guess`.
+
+5. **iPhone Duo SDK & Layout (`## Q5` & `## Q6`)**:
+   - Apps must target the **iOS 27 SDK** (Xcode 27.1+) and declare `UIApplicationSceneManifest` in `Info.plist` to run with native adaptive layout instead of the letterboxed iPad compatibility mode. `UIRequiresFullScreen` is deprecated and ignored (TN3192); valid launch screens are mandatory (TN3208 / ITMS-90870).
+   - **Sizes & Size Classes**:
+     - Folded (5.4" outer): $466 \times 678\text{ pt}$ ($1398 \times 2034\text{ px}$ @3x); Compact horizontal, Regular vertical (portrait).
+     - Unfolded (7.6" inner): $626 \times 890\text{ pt}$ ($1878 \times 2670\text{ px}$ @3x); Regular horizontal, Regular vertical (portrait & landscape).
+   - Use SwiftUI's `onHingeChange` modifier (or UIKit's `UIHingeInteraction`) and `GeometryProxy` reserved regions (`.division`, `.occlusion`). `NavigationSplitView` natively collapses to a stack on the outer cover and expands to 2- or 3-columns on the inner screen.
+
+6. **iOS Background Execution & WebSockets (`## Q7` & `## Q8`)**:
+   - With `UIBackgroundModes: audio` and active playback via `AVAudioSession` (.playback), the process remains active and `URLSessionWebSocketTask` or `NWConnection` stay open without suspension. Without playback, suspension occurs within ~5s (up to 30s with `beginBackgroundTask`).
+   - `MPRemoteCommandCenter` transport controls and `MPNowPlayingInfoCenter` metadata are mandatory under App Store Guideline 2.5.4.
+   - `URLSessionWebSocketTask` provides Swift 6 async/await but does not survive Wi-Fi-to-cellular switches. `NWProtocolWebSocket` supports auto-reply pings, viability handlers, and path migration. Recommended keepalive ping interval: **15–25 seconds** (WireGuard keepalive is 25s; DERP / NAT drops idle connections at 30–60s).
+
+7. **Rust Crates & APFS `flock(2)` (`## Q9` & `## Q10`)**:
+   - **Crate Versions**: `axum` 0.8.9, `tokio` 1.54.1, `tokio-tungstenite` 0.30.0, `tower-http` 0.7.1, `serde` 1.0.229.
+   - `axum` 0.8 uses `Bytes`/`Utf8Bytes` in `Message`, removed `WebSocket::close()`, and changed router syntax to `/{param}`. `tower-http` 0.7 added `If-Range` validation and `ignore_multi_range_requests(bool)`.
+   - `flock(2)` on APFS is strictly advisory and attached to the kernel open file description; it is **automatically released on process crash or exit**. It does not propagate across iCloud Drive (`bird` uses `NSFileCoordinator`).
+   - Idiomatic crate: **`fd-lock`** (version 4.0.4) for RAII lock guards, or **`rustix`** (version 1.1.6) for direct syscalls.
+

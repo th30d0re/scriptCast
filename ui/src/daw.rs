@@ -43,6 +43,28 @@ fn open_command(bundle: &str, path: &Path) -> Command {
     command
 }
 
+pub fn final_cut_command(path: &Path) -> Command {
+    open_command("com.apple.FinalCutApp", path)
+}
+
+/// Audio and picture timeline for Final Cut Pro. Separate from the audio-only
+/// file Logic opens.
+pub fn final_cut_path(episode: &Episode) -> PathBuf {
+    episode
+        .dir
+        .join(format!("{}_final_cut.fcpxml", episode.manifest.episode_id))
+}
+
+pub fn final_cut_disabled_reason(
+    episode: Option<&Episode>,
+    export: &Result<ExportCommand, String>,
+) -> Option<String> {
+    match episode {
+        None => Some(NO_EPISODE.into()),
+        Some(_) => export.as_ref().err().cloned(),
+    }
+}
+
 pub fn fcpxml_path(episode: &Episode) -> PathBuf {
     episode
         .dir
@@ -128,6 +150,33 @@ impl DawTask {
             }
             run(&mut opener(&path), "Open in Logic")?;
             Ok("Opened in Logic".into())
+        })
+    }
+
+    /// Rewrites the video timeline on every press, then opens Final Cut Pro.
+    pub fn final_cut(
+        episode: &Episode,
+        export: Result<ExportCommand, String>,
+        opener: impl FnOnce(&Path) -> Command + Send + 'static,
+        ctx: egui::Context,
+    ) -> Self {
+        let dir = episode.dir.clone();
+        let path = final_cut_path(episode);
+        Self::spawn(ctx, move |progress| {
+            let export = export?;
+            progress(format!("Writing {} (audio and video)…", filename(&path)));
+            let out: &std::ffi::OsStr = path.as_os_str();
+            let mut command =
+                export.command_with(&dir, &["--video".as_ref(), "--out".as_ref(), out]);
+            run(&mut command, "Final Cut export")?;
+            if !path.is_file() {
+                return Err(format!(
+                    "Final Cut export did not create {}",
+                    path.display()
+                ));
+            }
+            run(&mut opener(&path), "Open in Final Cut Pro")?;
+            Ok("Opened in Final Cut Pro".into())
         })
     }
 

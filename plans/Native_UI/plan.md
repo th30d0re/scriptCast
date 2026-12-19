@@ -2,6 +2,7 @@
 
 Host project: `file:Dev/Tools/scriptCast/` (Python package `scriptcast`, branch `dev`), new crate `file:Dev/Tools/scriptCast/ui/` (Rust, eframe/egui, binary `scriptcast-ui`)
 Spec: See [ui/SPEC.md](../../ui/SPEC.md) for the product-level spec.
+Successor (planned 2026-11-28): [Standalone scriptCast](../../../scriptCastSwift/plans/Standalone_Apps/plan.md), a Swift port of the daemon and SwiftUI apps for macOS, iPadOS, iOS and visionOS. This egui app keeps shipping until that plan's parity matrix is signed off.
 Design: See [ui/design/DESIGN.md](../../ui/design/DESIGN.md) — offline snapshot of the Figma design (screens, tokens, icons). The visual source of truth; never call Figma from a loop.
 Tech Plan: See [Tech Plan](tech-plan.md) for full architectural detail.
 Loops: See [loop.md](loop.md) for implementer/verifier prompts.

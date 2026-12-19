@@ -1,10 +1,10 @@
 use crate::{Browser, inspector::InspectorMode, view};
-use eframe::egui::{self, Align, Layout, Ui};
 use crate::{
     checkpoint::Checkpoint,
     runner::{Commands, Discovery, Job, JobEvent, JobSpec, JobState, Preset},
     theme as t,
 };
+use eframe::egui::{self, Align, Layout, Ui};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,7 @@ fn paint_opinion_line(ui: &mut Ui, label: &str, value: &str, reference: &str) {
         0.0,
         egui::TextFormat {
             font_id: t::font(t::CAPTION),
-            color: t::TEXT_MUTED,
+            color: t::text_muted(),
             ..Default::default()
         },
     );
@@ -27,7 +27,7 @@ fn paint_opinion_line(ui: &mut Ui, label: &str, value: &str, reference: &str) {
             0.0,
             egui::TextFormat {
                 font_id: t::font(t::BODY),
-                color: t::TEXT_SUBTLE,
+                color: t::text_subtle(),
                 ..Default::default()
             },
         );
@@ -39,7 +39,7 @@ fn paint_opinion_line(ui: &mut Ui, label: &str, value: &str, reference: &str) {
                     0.0,
                     egui::TextFormat {
                         font_id: t::font(t::BODY),
-                        color: t::TEXT_PRIMARY,
+                        color: t::text_primary(),
                         ..Default::default()
                     },
                 );
@@ -51,9 +51,9 @@ fn paint_opinion_line(ui: &mut Ui, label: &str, value: &str, reference: &str) {
                 egui::TextFormat {
                     font_id: t::font(t::BODY),
                     color: if differs {
-                        t::STATUS_FAILED
+                        t::status_failed()
                     } else {
-                        t::TEXT_PRIMARY
+                        t::text_primary()
                     },
                     ..Default::default()
                 },
@@ -114,6 +114,7 @@ pub(crate) struct Jobs {
     pub elapsed: Duration,
     pub job: Option<Job>,
     pub durable: Option<crate::phase_j::Active>,
+    pub episode_lock: Option<crate::episode_lock::Guard>,
     pub preparing: Option<Receiver<Result<Checkpoint, String>>>,
     pub prepared: Option<Confirmation>,
     pub notice: Option<String>,
@@ -128,6 +129,8 @@ pub(crate) struct Jobs {
     pub failure: Option<JobFailure>,
     pub regen_rows: Vec<usize>,
     pub regenerated: Vec<usize>,
+    pub active_preset: Option<Preset>,
+    pub timing_follow_up: Option<Preset>,
 }
 
 impl Default for Jobs {
@@ -150,6 +153,7 @@ impl Default for Jobs {
             elapsed: Duration::ZERO,
             job: None,
             durable: None,
+            episode_lock: None,
             preparing: None,
             prepared: None,
             notice: None,
@@ -164,6 +168,8 @@ impl Default for Jobs {
             failure: None,
             regen_rows: vec![],
             regenerated: vec![],
+            active_preset: None,
+            timing_follow_up: None,
         }
     }
 }
@@ -309,8 +315,22 @@ impl Browser {
             && self.jobs.resolving.is_none()
             && !self.jobs.commands.is_empty()
             && !self.jobs.busy()
+            && !self.editing.busy()
         {
-            if let Some(name) = self.jobs.auto_run.take() {
+            if let Some(preset) = self.jobs.timing_follow_up.take() {
+                let count = preset.turns().len();
+                match self.spec(&preset) {
+                    Ok(spec) => {
+                        self.begin_job(Confirmation { preset, spec, affected: None, before: None }, ctx);
+                        if matches!(self.jobs.state, JobState::Failed(_)) {
+                            self.timing_failure(self.jobs.notice.clone().unwrap_or_default());
+                        } else {
+                            self.jobs.notice = Some(format!("Redoing word timings for {count} turns…"));
+                        }
+                    }
+                    Err(error) => self.timing_failure(error),
+                }
+            } else if let Some(name) = self.jobs.auto_run.take() {
                 match Preset::safe_run(&name).and_then(|preset| {
                     self.spec(&preset).map(|spec| Confirmation {
                         preset,
@@ -404,6 +424,12 @@ impl Browser {
             );
             eprintln!("scriptcast-ui job: {notice}");
             self.jobs.notice = Some(notice);
+            if let Some(preset) = self.jobs.active_preset.take() {
+                self.queue_timing_follow_up(&preset);
+                if matches!(preset, Preset::ReadAlongTurns(_)) && matches!(self.jobs.state, JobState::Failed(_)) {
+                    self.timing_failure(self.jobs.notice.clone().unwrap_or_default());
+                }
+            }
             self.reload_after_job(ctx);
         }
         if self.jobs.login.is_some() || self.jobs.resolving.is_some() || self.jobs.busy() {
@@ -418,6 +444,17 @@ impl Browser {
         if let Some(e) = &self.episode {
             self.open(e.dir.clone(), ctx);
         }
+    }
+
+    pub(crate) fn queue_timing_follow_up(&mut self, preset: &Preset) {
+        let exists = self.episode.as_ref().is_some_and(|e| e.dir.join("word_timings.json").is_file());
+        self.jobs.timing_follow_up = crate::runner::follow_up_after(preset, self.jobs.state, exists);
+    }
+
+    pub(crate) fn timing_failure(&mut self, message: String) {
+        let message = format!("{message} Read-along stays off until word timings are re-run using the Inspector's Run read-along action.");
+        self.job_error(message.clone());
+        self.jobs.failure = Some(JobFailure { message, log: self.jobs.log.join("\n"), show_log: false });
     }
 
     pub(crate) fn refresh_commands(&mut self, ctx: &egui::Context) {
@@ -443,41 +480,27 @@ impl Browser {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let mut skipped = Vec::new();
-            let commands = [
-                "scriptcast",
-                "scriptcast-verify",
-                "scriptcast-word-timings",
-                "scriptcast-clip-transcribe",
-                "scriptcast-verify-ensemble",
-                "scriptcast-review",
-                "scriptcast-review-stats",
-                "scriptcast-repair",
-                "scriptcast-export",
-                "scriptcast-relayout",
-                "scriptcast-stitch",
-                "scriptcast-mix",
-                "scriptcast-turn-index",
-                "scriptcast-youtube",
-            ]
-            .into_iter()
-            .map(|name| {
-                let flags = crate::cli::required_flags(name);
-                match crate::cli::resolve_with_flags(
-                    name,
-                    project.as_deref(),
-                    folder.as_deref(),
-                    &path,
-                    exe.as_deref(),
-                    flags,
-                ) {
-                    Ok((resolved, mut skips)) => {
-                        skipped.append(&mut skips);
-                        (name.into(), Ok(resolved))
+            let commands = crate::cli::COMMAND_NAMES
+                .iter()
+                .copied()
+                .map(|name| {
+                    let flags = crate::cli::required_flags(name);
+                    match crate::cli::resolve_with_flags(
+                        name,
+                        project.as_deref(),
+                        folder.as_deref(),
+                        &path,
+                        exe.as_deref(),
+                        flags,
+                    ) {
+                        Ok((resolved, mut skips)) => {
+                            skipped.append(&mut skips);
+                            (name.into(), Ok(resolved))
+                        }
+                        Err(error) => (name.into(), Err(error)),
                     }
-                    Err(error) => (name.into(), Err(error)),
-                }
-            })
-            .collect();
+                })
+                .collect();
             let _ = tx.send(Discovery { commands, skipped });
             ctx.request_repaint();
         });
@@ -496,6 +519,7 @@ impl Browser {
             return;
         }
         self.jobs.mode = Some(InspectorMode::Jobs);
+        self.jobs.active_preset = Some(c.preset.clone());
         self.jobs.failure = None;
         self.jobs.title = if c.before.is_some() {
             "Regenerate edited turns".into()
@@ -506,7 +530,7 @@ impl Browser {
         self.jobs.notice = None;
         self.jobs.log.clear();
         self.jobs.elapsed = Duration::ZERO;
-        if c.spec.needs_confirmation() {
+        if c.spec.needs_confirmation() && !matches!(c.preset, Preset::ReadAlongTurns(_)) {
             let Some(e) = &self.episode else { return };
             let files = match crate::checkpoint::plan_files(&c.preset, e) {
                 Ok(files) => files,
@@ -724,7 +748,7 @@ impl Browser {
                     "Local CLI · unavailable"
                 },
                 t::CAPTION,
-                t::TEXT_MUTED,
+                t::text_muted(),
             ));
         });
         ui.separator();
@@ -774,7 +798,7 @@ impl Browser {
 
         egui::ScrollArea::vertical().id_salt("jobs_body").show(ui, |ui| {
             if let Some(warning) = &self.jobs.stale_warning {
-                ui.label(t::text(warning, t::CAPTION, t::STATUS_FAILED));
+                ui.label(t::text(warning, t::CAPTION, t::status_failed()));
             }
             self.failure_banner(ui);
             ui.horizontal_wrapped(|ui| {
@@ -798,7 +822,7 @@ impl Browser {
                             .map(|s| format!("{}\n{}", s.resolved.description(), s.display()))
                             .unwrap_or_else(|e| e.clone())
                     };
-                    if t::secondary_button(ui, p.label(), None, spec.is_ok())
+                    if t::secondary_button(ui, &p.label(), None, spec.is_ok())
                         .on_disabled_hover_text(&hint)
                         .clicked()
                     {
@@ -812,7 +836,7 @@ impl Browser {
                 ui.label(t::text(
                     "Review audio normally; configure the CLI folder before launching unavailable presets.",
                     t::BODY,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
                 if t::primary_button(ui, "Configure CLI", None, true).clicked() {
                     self.jobs.configure = true;
@@ -821,7 +845,7 @@ impl Browser {
 
             egui::CollapsingHeader::new("Command sources").show(ui, |ui| {
                 for skip in &self.jobs.skipped {
-                    ui.label(t::text(&skip.reason, t::CAPTION, t::STATUS_FAILED));
+                    ui.label(t::text(&skip.reason, t::CAPTION, t::status_failed()));
                 }
                 for (name, c) in &self.jobs.commands {
                     ui.label(t::text(
@@ -831,7 +855,7 @@ impl Browser {
                             c.as_ref().map(|r| r.description()).unwrap_or_else(|e| e.clone())
                         ),
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                 }
             });
@@ -841,7 +865,7 @@ impl Browser {
                 if self.jobs.title.is_empty() { "Ready to run" } else { &self.jobs.title },
                 t::SECTION_TITLE,
             ));
-            ui.label(t::text(&self.jobs.subtitle, t::CAPTION, t::TEXT_MUTED));
+            ui.label(t::text(&self.jobs.subtitle, t::CAPTION, t::text_muted()));
             ui.label(t::text(
                 format!("{:?}", self.jobs.state),
                 t::SECONDARY,
@@ -853,8 +877,8 @@ impl Browser {
             }
 
             egui::Frame::new()
-                .fill(t::BG_WINDOW)
-                .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                .fill(t::bg_window())
+                .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                 .corner_radius(t::RADIUS_CONTROL as u8)
                 .inner_margin(t::SPACE_8)
                 .show(ui, |ui| {
@@ -867,7 +891,7 @@ impl Browser {
                         .stick_to_bottom(true)
                         .show(ui, |ui| {
                             for line in &self.jobs.log {
-                                ui.label(egui::RichText::new(line).font(t::mono(t::LOG_LINE)).color(t::TEXT_MUTED));
+                                ui.label(egui::RichText::new(line).font(t::mono(t::LOG_LINE)).color(t::text_muted()));
                             }
                         });
                 });
@@ -881,7 +905,7 @@ impl Browser {
                 ui.label(t::text(
                     format!("{} elapsed · reload when complete", view::duration(elapsed.as_millis() as u64)),
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
 let cancelable = self.jobs.job.is_some() || self.jobs.prepared.is_some() || self.jobs.durable.is_some();
 if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
@@ -901,7 +925,7 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                             cp.version, kind, cp.preset, cp.created_at
                         ),
                         t::CAPTION,
-                        t::TEXT_PRIMARY,
+                        t::text_primary(),
                     ));
                     let can_restore = !self.jobs.busy() && !self.editing.busy();
                     if t::secondary_button(ui, "Restore", None, can_restore).clicked() {
@@ -916,7 +940,7 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                         cp.bytes as f64 / 1048576.0
                     ),
                     t::CAPTION,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
             }
             ui.label(t::text(
@@ -925,7 +949,7 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                     self.jobs.total_bytes as f64 / 1048576.0
                 ),
                 t::CAPTION,
-                t::TEXT_SUBTLE,
+                t::text_subtle(),
             ));
         });
     }
@@ -967,15 +991,15 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
             });
             if let Some(v) = v {
                 t::field_label(ui, "Expected text");
-                ui.label(t::text(v.expected, t::BODY, t::TEXT_PRIMARY));
+                ui.label(t::text(v.expected, t::BODY, t::text_primary()));
                 t::field_label(ui, "Heard text");
                 ui.label(t::text(
                     v.heard,
                     t::BODY,
                     if v.failed {
-                        t::STATUS_FAILED
+                        t::status_failed()
                     } else {
-                        t::TEXT_PRIMARY
+                        t::text_primary()
                     },
                 ));
                 t::field_label(ui, "Stress checks");
@@ -983,28 +1007,35 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                     ui.label(t::text(
                         "No stress checks recorded",
                         t::SECONDARY,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                 }
                 for s in v.stress {
                     ui.label(t::text(
                         format!("{} · {} · {}", s.word, s.reading, s.verdict),
                         t::BODY,
-                        t::TEXT_PRIMARY,
+                        t::text_primary(),
                     ));
                 }
+                t::field_label(ui, "Repetition");
+                if v.repetition.is_none() && v.stutters.is_empty() {
+                    ui.label(t::text("None found", t::SECONDARY, t::text_muted()));
+                }
                 if let Some(repetition) = v.repetition {
+                    ui.label(t::text(repetition, t::BODY, t::status_failed()));
+                }
+                for stutter in v.stutters {
                     ui.label(t::text(
-                        format!("Repetition: {}", repetition),
+                        format!("{} · {:.2} s", stutter.word, stutter.at_s),
                         t::BODY,
-                        t::STATUS_FAILED,
+                        t::status_failed(),
                     ));
                 }
             } else {
                 ui.label(t::text(
                     "This turn has no verification result.",
                     t::BODY,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
             }
             if failed {
@@ -1016,22 +1047,20 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                 ui.label(t::heading("Second opinion", t::SECTION_TITLE));
                 if let Some(second) = &ensemble {
                     ui.label(t::text(
-                        crate::stress_ensemble::StressEnsemble::summary_line(
-                            &second.summary,
-                        ),
+                        crate::stress_ensemble::StressEnsemble::summary_line(&second.summary),
                         t::BODY,
-                        t::TEXT_PRIMARY,
+                        t::text_primary(),
                     ));
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
                             egui::RichText::new(format!("Whisper {:.3}", second.score_whisper))
                                 .font(t::mono(t::SECONDARY))
-                                .color(t::TEXT_MUTED),
+                                .color(t::text_muted()),
                         );
                         ui.label(
                             egui::RichText::new(format!("Phonon {:.3}", second.score_phonon))
                                 .font(t::mono(t::SECONDARY))
-                                .color(t::TEXT_MUTED),
+                                .color(t::text_muted()),
                         );
                     });
                     for span in &second.spans {
@@ -1042,7 +1071,7 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                                     &span.verdict,
                                 ),
                                 t::CAPTION,
-                                t::TEXT_MUTED,
+                                t::text_muted(),
                             ));
                         });
                         paint_opinion_line(ui, "Expected", &span.expected, &span.whisper);
@@ -1055,7 +1084,7 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                          Run Jobs → Second opinion (failed turns)."
                             .into()
                     });
-                    ui.label(t::text(hint, t::BODY, t::TEXT_MUTED));
+                    ui.label(t::text(hint, t::BODY, t::text_muted()));
                     let s = self.spec(&Preset::SecondOpinion);
                     let run_hint = s
                         .as_ref()
@@ -1082,12 +1111,13 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                         .as_ref()
                         .map(|s| s.resolved.description())
                         .unwrap_or_else(|e| e.clone());
+                    let label = p.label();
                     if t::secondary_button(
                         ui,
                         if p == Preset::Verify {
                             "Verify again"
                         } else {
-                            p.label()
+                            &label
                         },
                         None,
                         s.is_ok(),
@@ -1103,7 +1133,7 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                 "Verify replaces verification output only. \
                  Regenerate / Repair can replace audio; confirm scope before launching.",
                 t::CAPTION,
-                t::TEXT_SUBTLE,
+                t::text_subtle(),
             ));
         });
         if let Some(p) = action {
@@ -1147,7 +1177,7 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
         ui.label(t::text(
             crate::review::NO_RETRAIN,
             t::CAPTION,
-            t::TEXT_SUBTLE,
+            t::text_subtle(),
         ));
         let (saved, notice, save_clicked) = {
             let Some(form) = self.review.as_mut() else {
@@ -1156,12 +1186,15 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
             for outcome in crate::review::Outcome::all() {
                 let selected = form.outcome == outcome;
                 if ui
-                    .radio(selected, t::text(outcome.label(), t::BODY, t::TEXT_PRIMARY))
+                    .radio(
+                        selected,
+                        t::text(outcome.label(), t::BODY, t::text_primary()),
+                    )
                     .clicked()
                 {
                     crate::review::choose_outcome(form, outcome);
                 }
-                ui.label(t::text(outcome.explanation(), t::CAPTION, t::TEXT_MUTED));
+                ui.label(t::text(outcome.explanation(), t::CAPTION, t::text_muted()));
             }
             t::field_label(ui, "Optional correction");
             let response = ui.add(
@@ -1198,22 +1231,22 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                         t::text(
                             format!("Accept this hearing for {} in future verifications", pair.0),
                             t::BODY,
-                            t::TEXT_PRIMARY,
+                            t::text_primary(),
                         ),
                     );
                     if risky {
-                        ui.label(t::text(RISKY_ACCEPT_NOTE, t::CAPTION, t::STATUS_FAILED));
+                        ui.label(t::text(RISKY_ACCEPT_NOTE, t::CAPTION, t::status_failed()));
                     }
                 } else if !form.accepts.is_empty() {
                     ui.label(t::text(
                         "Accept hearings for future verifications:",
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                     ui.label(t::text(
                         "Several words differ: tick only the hearings you are sure of.",
                         t::CAPTION,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                     for pair in &mut form.accepts {
                         ui.checkbox(
@@ -1221,17 +1254,17 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                             t::text(
                                 format!("{} ← {}", pair.word, pair.heard),
                                 t::BODY,
-                                t::TEXT_PRIMARY,
+                                t::text_primary(),
                             ),
                         );
                         if pair.risky {
-                            ui.label(t::text(RISKY_ACCEPT_NOTE, t::CAPTION, t::STATUS_FAILED));
+                            ui.label(t::text(RISKY_ACCEPT_NOTE, t::CAPTION, t::status_failed()));
                         }
                     }
                 }
             }
             if let Some(hint) = form.calibrate_hint() {
-                ui.label(t::text(hint, t::CAPTION, t::TEXT_SUBTLE));
+                ui.label(t::text(hint, t::CAPTION, t::text_subtle()));
             }
             (form.saved, form.notice.clone(), save_clicked)
         };
@@ -1242,13 +1275,13 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
             ui.label(t::text(
                 crate::review::SAVED_BANNER,
                 t::BODY,
-                t::STATUS_PASSED,
+                t::status_passed(),
             ));
         }
         if let Some(notice) = notice
             && !saved
         {
-            ui.label(t::text(notice, t::CAPTION, t::STATUS_FAILED));
+            ui.label(t::text(notice, t::CAPTION, t::status_failed()));
         }
     }
 
@@ -1398,11 +1431,11 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
         let mut cancel = false;
 
         let response = egui::Modal::new(egui::Id::new("job_confirmation"))
-            .backdrop_color(t::BG_SCRIM)
+            .backdrop_color(t::bg_scrim())
             .frame(
                 egui::Frame::new()
-                    .fill(t::BG_RAISED)
-                    .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                    .fill(t::bg_raised())
+                    .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                     .corner_radius(t::RADIUS_DIALOG as u8)
                     .inner_margin(t::DIALOG_PADDING),
             )
@@ -1430,18 +1463,18 @@ if t::secondary_button(ui, "Cancel", None, cancelable).clicked() {
                 });
 
                 egui::Frame::new()
-                    .fill(t::BG_WINDOW)
+                    .fill(t::bg_window())
                     .corner_radius(t::RADIUS_CONTROL as u8)
                     .inner_margin(t::SPACE_14)
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         t::field_label(ui, "Episode");
                         if let Some(e) = &self.episode {
-                            ui.label(t::text(&e.manifest.episode_id, t::BODY, t::TEXT_PRIMARY));
+                            ui.label(t::text(&e.manifest.episode_id, t::BODY, t::text_primary()));
                         }
                         t::field_label(ui, "Affected turns");
                         if let Some(c) = &c {
-                            ui.label(t::text(scope(c), t::BODY, t::TEXT_PRIMARY));
+                            ui.label(t::text(scope(c), t::BODY, t::text_primary()));
                             let turns = c.affected.clone().unwrap_or_else(|| c.preset.turns());
 if c.preset == Preset::PrecisionInsert && c.affected.is_some() {
     let scope = match (&self.editing.changes, &self.editing.turns) {
@@ -1453,13 +1486,13 @@ if c.preset == Preset::PrecisionInsert && c.affected.is_some() {
     if let Some(changes) = &self.editing.changes {
         ui.label(t::text(format!("{} inserted · {} modified · {} deleted",
             changes.inserted.len(), changes.modified.len(), changes.deleted.len()),
-            t::SECONDARY, t::TEXT_MUTED));
+            t::SECONDARY, t::text_muted()));
     }
     egui::ScrollArea::vertical().max_height(t::RESTORE_LIST_HEIGHT).show(ui, |ui| {
         if let Some(script_turns) = &self.editing.turns {
             for turn in script_turns.turns.iter().filter(|t| turns.contains(&t.index)) {
                 ui.label(t::text(format!("{:03} · {}", turn.index, turn.display_name),
-                    t::SECONDARY, t::TEXT_PRIMARY));
+                    t::SECONDARY, t::text_primary()));
             }
             if let Some(scope) = &scope
                 && !scope.clip_corrections.is_empty()
@@ -1467,7 +1500,7 @@ if c.preset == Preset::PrecisionInsert && c.affected.is_some() {
                 ui.label(t::text(
                     "Transcript corrections (no synthesis)",
                     t::SECONDARY,
-                    t::TEXT_MUTED,
+                    t::text_muted(),
                 ));
                 for turn in script_turns
                     .turns
@@ -1477,7 +1510,7 @@ if c.preset == Preset::PrecisionInsert && c.affected.is_some() {
                     ui.label(t::text(
                         format!("{:03} · {}", turn.index, turn.display_name),
                         t::SECONDARY,
-                        t::TEXT_MUTED,
+                        t::text_muted(),
                     ));
                 }
             }
@@ -1488,38 +1521,42 @@ if c.preset == Preset::PrecisionInsert && c.affected.is_some() {
             .filter(|s| !s.is_empty()).collect::<std::collections::BTreeSet<_>>()
             .into_iter().collect::<Vec<_>>().join(", ");
         ui.label(t::text(format!("Engines: {}", if engines.is_empty() {
-            e.manifest.engine.as_str() } else { &engines }), t::SECONDARY, t::TEXT_MUTED));
+            e.manifest.engine.as_str() } else { &engines }), t::SECONDARY, t::text_muted()));
     }
     ui.label(t::text("Later turns move: Precision insert recomputes positions.",
-        t::BODY, t::STATUS_FAILED));
+        t::BODY, t::status_failed()));
 } else if let Some(e) = &self.episode {
 
-                                for t0 in e.turns.iter().filter(|t| turns.contains(&t.index)) {
-                                    ui.label(t::text(
-                                        format!(
-                                            "{:03} · {} · {}–{}",
-                                            t0.index,
-                                            e.speakers[t0.speaker_idx].name,
-                                            view::time(t0.start_ms),
-                                            view::time(t0.end_ms)
-                                        ),
-                                        t::SECONDARY,
-                                        t::TEXT_MUTED,
-                                    ));
-                                }
+                                egui::ScrollArea::vertical()
+                                    .max_height(t::RESTORE_LIST_HEIGHT)
+                                    .show(ui, |ui| {
+                                        for t0 in e.turns.iter().filter(|t| turns.contains(&t.index)) {
+                                            ui.label(t::text(
+                                                format!(
+                                                    "{:03} · {} · {}–{}",
+                                                    t0.index,
+                                                    e.speakers[t0.speaker_idx].name,
+                                                    view::time(t0.start_ms),
+                                                    view::time(t0.end_ms)
+                                                ),
+                                                t::SECONDARY,
+                                                t::text_muted(),
+                                            ));
+                                        }
+                                    });
                             }
                         }
                         if let Some(cp) = &restore {
                             egui::ScrollArea::vertical().max_height(t::RESTORE_LIST_HEIGHT).show(ui, |ui| {
 ui.label(t::text(format!("Kind: {}", cp.kind.replace('-', " ")),
-    t::SECONDARY, t::TEXT_MUTED));
+    t::SECONDARY, t::text_muted()));
 for external in &cp.external_files {
     ui.label(t::text(format!("Replace script: {}", external.path.display()),
-        t::BODY, t::STATUS_FAILED));
+        t::BODY, t::status_failed()));
 }
 for p in &cp.files {
 
-                                    ui.label(t::text(p.display().to_string(), t::SECONDARY, t::TEXT_PRIMARY));
+                                    ui.label(t::text(p.display().to_string(), t::SECONDARY, t::text_primary()));
                                 }
                             });
                         }
@@ -1542,12 +1579,12 @@ for p in &cp.files {
                     "Rendered audio, manifest, render state, turn index and Ableton set may be replaced. \
                      A checkpoint is saved first."
                 };
-                ui.label(t::text(warning, t::BODY, t::STATUS_FAILED));
+                ui.label(t::text(warning, t::BODY, t::status_failed()));
 
                 if let Some(c) = &c {
                     egui::Frame::new()
-                        .fill(t::BG_SURFACE)
-                        .stroke(egui::Stroke::new(t::BORDER, t::BORDER_DEFAULT))
+                        .fill(t::bg_surface())
+                        .stroke(egui::Stroke::new(t::BORDER, t::border_default()))
                         .corner_radius(t::RADIUS_CONTROL as u8)
                         .inner_margin(t::SPACE_12)
                         .show(ui, |ui| {
@@ -1562,7 +1599,7 @@ for p in &cp.files {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     confirm = t::primary_button(
                         ui,
-                        &format!("Confirm · {}", c.as_ref().map(|c| c.preset.label()).unwrap_or("Restore")),
+                        &format!("Confirm · {}", c.as_ref().map(|c| c.preset.label()).unwrap_or("Restore".into())),
                         None,
                         true,
                     )
@@ -1589,10 +1626,10 @@ for p in &cp.files {
             return;
         };
         egui::Frame::new()
-            .fill(t::BG_DANGER)
+            .fill(t::bg_danger())
             .inner_margin(t::SPACE_8)
             .show(ui, |ui| {
-                ui.label(t::text(&failure.message, t::CAPTION, t::ON_DANGER));
+                ui.label(t::text(&failure.message, t::CAPTION, t::on_danger()));
                 ui.horizontal(|ui| {
                     if t::secondary_button(ui, "Show log", None, true).clicked()
                         && let Some(failure) = self.jobs.failure.as_mut()

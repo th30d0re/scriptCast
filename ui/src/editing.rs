@@ -1,12 +1,12 @@
 //! Shared transcript draft, worker lifecycle and views for both editing locations.
 use crate::{Browser, inspector::InspectorMode};
-use eframe::egui::{self, Ui};
 use crate::{
     checkpoint::Checkpoint,
     runner::Preset,
     script::{self, Changes, ScriptTurn, ScriptTurns},
     theme as t,
 };
+use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, Receiver};
 
@@ -120,6 +120,16 @@ impl Editing {
     pub fn body(&self, row: usize) -> Option<&str> {
         Some(&self.script_turn(row)?.body)
     }
+    /// Why the open draft cannot be saved right now, or None when it can.
+    /// Mirrors the state checks in `Browser::save_draft`, so the button is
+    /// never enabled for a click that would do nothing.
+    pub fn save_blocker(&self) -> Option<&str> {
+        let turn = self.draft.as_ref()?.turn;
+        if self.loading() || self.loaded_sha256.is_none() || self.script_turn(turn).is_none() {
+            return Some(self.unavailable());
+        }
+        None
+    }
     pub fn unavailable(&self) -> &str {
         if self
             .turns
@@ -215,7 +225,7 @@ pub fn mode_toggle(ui: &mut Ui, mode: &mut EditMode) -> egui::Response {
     ui.painter()
         .rect_filled(rect, t::RADIUS_CONTROL, t::accent());
     let title = rect.shrink2(egui::vec2(t::SPACE_8, 0.0));
-    crate::view::line(ui, title, label, t::bold(t::BUTTON), t::ON_ACCENT);
+    crate::view::line(ui, title, label, t::bold(t::BUTTON), t::on_accent());
     let pill = egui::Rect::from_min_max(
         egui::pos2(
             rect.right() - pill_width - t::SPACE_8,
@@ -224,7 +234,7 @@ pub fn mode_toggle(ui: &mut Ui, mode: &mut EditMode) -> egui::Response {
         rect.right_bottom() - egui::vec2(t::SPACE_8, t::SPACE_4),
     );
     ui.painter()
-        .rect_filled(pill, t::READ_ALONG_RADIUS, t::BG_WINDOW);
+        .rect_filled(pill, t::READ_ALONG_RADIUS, t::bg_window());
     crate::view::line(
         ui,
         pill.shrink2(egui::vec2(t::SPACE_8, 0.0)),
@@ -276,9 +286,20 @@ fn save_label(busy: bool, clip: bool) -> &'static str {
     }
 }
 
-fn save_buttons(ui: &mut Ui, label: &str, save_enabled: bool, cancel: bool) -> Option<Action> {
+fn save_buttons(
+    ui: &mut Ui,
+    label: &str,
+    save_enabled: bool,
+    blocker: Option<&str>,
+    cancel: bool,
+) -> Option<Action> {
     let mut action = None;
-    if t::primary_button(ui, label, None, save_enabled).clicked() {
+    let save = t::primary_button(ui, label, None, save_enabled);
+    let save = match blocker {
+        Some(reason) => save.on_disabled_hover_text(reason),
+        None => save,
+    };
+    if save.clicked() {
         action = Some(Action::Save);
     }
     if t::secondary_button(ui, "Cancel", None, cancel).clicked() {
@@ -292,6 +313,7 @@ fn inline_save_buttons(
     ui: &mut Ui,
     label: &str,
     save_enabled: bool,
+    blocker: Option<&str>,
     cancel: bool,
 ) -> Option<Action> {
     let mut action = None;
@@ -300,14 +322,23 @@ fn inline_save_buttons(
         (label, Action::Save, true, save_enabled),
     ] {
         let button = egui::Button::new(t::heading(text, t::SECONDARY).color(if primary {
-            t::ON_ACCENT
+            t::on_accent()
         } else {
-            t::TEXT_PRIMARY
+            t::text_primary()
         }))
-        .fill(if primary { t::accent() } else { t::BG_CONTROL })
+        .fill(if primary {
+            t::accent()
+        } else {
+            t::bg_control()
+        })
         .corner_radius(t::RADIUS_CONTROL as u8)
         .min_size(egui::vec2(0.0, t::INLINE_BUTTON_HEIGHT));
-        if ui.add_enabled(allowed, button).clicked() {
+        let response = ui.add_enabled(allowed, button);
+        let response = match blocker.filter(|_| primary) {
+            Some(reason) => response.on_disabled_hover_text(reason),
+            None => response,
+        };
+        if response.clicked() {
             action = Some(value);
         }
     }
@@ -321,6 +352,7 @@ pub fn inline_editor(
     enabled: bool,
 ) -> Option<Action> {
     let busy = editing.busy();
+    let blocker = editing.save_blocker().map(str::to_owned);
     let draft = editing.draft.as_mut()?;
     let mut action = None;
     ui.spacing_mut().item_spacing = egui::vec2(t::SPACE_8, t::SPACE_4);
@@ -328,6 +360,7 @@ pub fn inline_editor(
     let clip = script::clip_id(&draft.text).is_some();
     let save_enabled = enabled
         && !busy
+        && blocker.is_none()
         && crate::tags::can_save(&draft.text, &editing.registry)
         && (draft.changed() || !clip);
     ui.add_enabled_ui(!busy, |ui| {
@@ -340,8 +373,14 @@ pub fn inline_editor(
             "Write this turn…",
             t::EDITOR_ROW_MIN_LINES,
             |ui| {
-                action = inline_save_buttons(ui, save_label(busy, clip), save_enabled, !busy)
-                    .or(action);
+                action = inline_save_buttons(
+                    ui,
+                    save_label(busy, clip),
+                    save_enabled,
+                    blocker.as_deref(),
+                    !busy,
+                )
+                .or(action);
             },
         );
         if editing.focus_requested {
@@ -350,7 +389,7 @@ pub fn inline_editor(
         }
     });
     if script::clip_id(&draft.original).is_some() {
-        ui.label(t::text(CLIP_FOOTNOTE, t::CAPTION, t::TEXT_SUBTLE));
+        ui.label(t::text(CLIP_FOOTNOTE, t::CAPTION, t::text_subtle()));
     }
     action
 }
@@ -364,6 +403,7 @@ pub fn editor(
     ensemble: Option<&str>,
 ) -> Option<Action> {
     let busy = editing.busy();
+    let blocker = editing.save_blocker().map(str::to_owned);
     let draft = editing.draft.as_mut()?;
     let mut action = None;
     ui.spacing_mut().item_spacing.y = t::SPACE_12;
@@ -371,11 +411,19 @@ pub fn editor(
     let clip = script::clip_id(&draft.text).is_some() || script::clip_id(&draft.original).is_some();
     let save_enabled = enabled
         && !busy
+        && blocker.is_none()
         && crate::tags::can_save(&draft.text, &editing.registry)
         && (draft.changed() || !clip);
     if !row {
         ui.horizontal(|ui| {
-            action = save_buttons(ui, save_label(busy, clip), save_enabled, !busy).or(action);
+            action = save_buttons(
+                ui,
+                save_label(busy, clip),
+                save_enabled,
+                blocker.as_deref(),
+                !busy,
+            )
+            .or(action);
         });
     }
     ui.add_enabled_ui(!busy, |ui| {
@@ -407,13 +455,13 @@ pub fn editor(
                 egui::Image::new(t::icon("circle-alert-14-danger"))
                     .fit_to_exact_size(egui::Vec2::splat(t::SPACE_14)),
             );
-            ui.label(t::text("Unsaved draft", t::SECONDARY, t::STATUS_FAILED));
+            ui.label(t::text("Unsaved draft", t::SECONDARY, t::status_failed()));
         });
     }
     let clip = script::clip_id(&draft.original).is_some();
     let footnote = if clip { CLIP_FOOTNOTE } else { FOOTNOTE };
     if row {
-        ui.label(t::text(footnote, t::CAPTION, t::TEXT_SUBTLE));
+        ui.label(t::text(footnote, t::CAPTION, t::text_subtle()));
     }
     if clip {
         let can_use = enabled && !busy && ensemble.is_some_and(|t| !t.trim().is_empty());
@@ -430,10 +478,17 @@ pub fn editor(
     }
     if row {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            action = save_buttons(ui, save_label(busy, clip), save_enabled, !busy).or(action);
+            action = save_buttons(
+                ui,
+                save_label(busy, clip),
+                save_enabled,
+                blocker.as_deref(),
+                !busy,
+            )
+            .or(action);
         });
     } else {
-        ui.label(t::text(footnote, t::CAPTION, t::TEXT_SUBTLE));
+        ui.label(t::text(footnote, t::CAPTION, t::text_subtle()));
     }
     action
 }
@@ -496,10 +551,7 @@ impl Browser {
         } else {
             draft.original.clone()
         };
-        match crate::clip_transcripts::use_ensemble_transcript(
-            &source,
-            &clip.ensemble_text(),
-        ) {
+        match crate::clip_transcripts::use_ensemble_transcript(&source, &clip.ensemble_text()) {
             Ok(text) => {
                 draft.text = text;
                 self.editing.notice = Some("Draft updated from ensemble transcript.".into());
@@ -536,15 +588,26 @@ impl Browser {
             self.editing.script_turn(draft.turn).cloned(),
             self.editing.loaded_sha256.clone(),
         ) else {
+            self.editing.notice = Some(format!("Draft not saved: {}", self.editing.unavailable()));
             return;
         };
         episode.script_path = self.editing.turns.as_ref().map(|s| s.script_path.clone());
         let text = draft.text.clone();
         if !crate::tags::can_save(&text, &self.editing.registry) {
+            self.editing.notice = Some("Draft not saved: fix the tag warnings first".into());
             return;
         }
-        let Some(Ok(export)) = self.export_command.clone() else {
-            return;
+        let export = match self.export_command.clone() {
+            Some(Ok(export)) => export,
+            Some(Err(error)) => {
+                self.editing.notice = Some(format!("Draft not saved: {error}"));
+                return;
+            }
+            None => {
+                self.editing.notice =
+                    Some("Draft not saved: still looking for the scriptcast tools".into());
+                return;
+            }
         };
         let (tx, rx) = mpsc::channel();
         self.editing.saving = Some(rx);
@@ -700,7 +763,7 @@ impl Browser {
             ui.label(t::text(
                 "This turn has an unsaved draft.",
                 t::BODY,
-                t::TEXT_PRIMARY,
+                t::text_primary(),
             ));
             ui.horizontal(|ui| {
                 keep = t::primary_button(ui, "Keep editing", None, true).clicked();
@@ -722,11 +785,7 @@ impl Browser {
 }
 
 impl Browser {
-    pub(crate) fn save_replacements(
-        &mut self,
-        plan: crate::find::Plan,
-        ctx: &egui::Context,
-    ) {
+    pub(crate) fn save_replacements(&mut self, plan: crate::find::Plan, ctx: &egui::Context) {
         if self.editing.draft.is_some() {
             self.editing.notice = Some("Save or cancel the open edit first".into());
             return;
@@ -776,8 +835,8 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Preferences, Transport};
     use crate::episode::Episode;
+    use crate::{Preferences, Transport};
     use std::path::PathBuf;
 
     fn loaded() -> Editing {

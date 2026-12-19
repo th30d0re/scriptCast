@@ -7,34 +7,103 @@ pub const FONT_SCALE: f32 = 1.0;
 /// Runtime text scale is clamped to this inclusive range (85%–130%).
 pub const TEXT_SCALE_MIN: f32 = 0.85;
 pub const TEXT_SCALE_MAX: f32 = 1.3;
-pub const BG_WINDOW: Color32 = Color32::from_rgb(23, 25, 28);
-pub const BG_SURFACE: Color32 = Color32::from_rgb(30, 32, 36);
-pub const BG_RAISED: Color32 = Color32::from_rgb(39, 42, 47);
-pub const BG_CONTROL: Color32 = Color32::from_rgb(48, 52, 58);
-pub const BG_SEGMENT: Color32 = Color32::from_rgb(44, 48, 55);
-pub const BG_ANNOTATION: Color32 = Color32::from_rgb(34, 38, 45);
-pub const BG_SELECTED: Color32 = Color32::from_rgb(42, 59, 86);
-pub const BG_DANGER_ROW: Color32 = Color32::from_rgb(44, 34, 39);
-pub const BG_DANGER: Color32 = Color32::from_rgb(64, 40, 45);
-pub const BG_SCRIM: Color32 = Color32::from_rgba_unmultiplied_const(16, 18, 22, 201);
-pub const BORDER_DEFAULT: Color32 = Color32::from_rgb(54, 58, 65);
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(237, 240, 244);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(164, 171, 182);
-pub const TEXT_SUBTLE: Color32 = Color32::from_rgb(113, 121, 133);
-/// Audio-clip badge label (Figma 48:139, `#c4cbd5`).
-pub const TEXT_AUDIO_CLIP: Color32 = Color32::from_rgb(196, 203, 213);
-/// Audio-clip badge fill (Figma 48:139, `#2c3037`).
-pub const BG_AUDIO_CLIP_BADGE: Color32 = Color32::from_rgb(44, 48, 55);
+const GRAPHITE_WINDOW: Color32 = Color32::from_rgb(23, 25, 28);
+const GRAPHITE_SURFACE: Color32 = Color32::from_rgb(30, 32, 36);
+const GRAPHITE_RAISED: Color32 = Color32::from_rgb(39, 42, 47);
+const GRAPHITE_CONTROL: Color32 = Color32::from_rgb(48, 52, 58);
+const GRAPHITE_SEGMENT: Color32 = Color32::from_rgb(44, 48, 55);
+const GRAPHITE_ANNOTATION: Color32 = Color32::from_rgb(34, 38, 45);
+const GRAPHITE_SELECTED: Color32 = Color32::from_rgb(42, 59, 86);
+const GRAPHITE_DANGER_ROW: Color32 = Color32::from_rgb(44, 34, 39);
+const GRAPHITE_DANGER: Color32 = Color32::from_rgb(64, 40, 45);
+const GRAPHITE_SCRIM: Color32 = Color32::from_rgba_unmultiplied_const(16, 18, 22, 201);
+const GRAPHITE_BORDER: Color32 = Color32::from_rgb(54, 58, 65);
+const GRAPHITE_TEXT: Color32 = Color32::from_rgb(237, 240, 244);
+const GRAPHITE_MUTED: Color32 = Color32::from_rgb(164, 171, 182);
+const GRAPHITE_SUBTLE: Color32 = Color32::from_rgb(113, 121, 133);
 /// Default accent; live colour is [`accent()`] / [`Appearance`].
 pub const ACCENT: Color32 = Color32::from_rgb(140, 175, 243);
-pub const ON_ACCENT: Color32 = Color32::from_rgb(21, 28, 41);
-pub const STATUS_PASSED: Color32 = Color32::from_rgb(154, 190, 176);
-pub const STATUS_WARNING: Color32 = Color32::from_rgb(212, 176, 112);
-pub const STATUS_FAILED: Color32 = Color32::from_rgb(240, 130, 135);
-/// Text on a danger pill (not-heard marks in side-panel mode).
-pub const ON_DANGER: Color32 = Color32::from_rgb(255, 252, 250);
-/// Fill for not-heard pills (same hue family as [`STATUS_FAILED`]).
-pub const DANGER_PILL: Color32 = Color32::from_rgb(196, 72, 82);
+const GRAPHITE_PASSED: Color32 = Color32::from_rgb(154, 190, 176);
+const GRAPHITE_WARNING: Color32 = Color32::from_rgb(212, 176, 112);
+const GRAPHITE_FAILED: Color32 = Color32::from_rgb(240, 130, 135);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    #[default]
+    Oled,
+    Graphite,
+}
+
+#[derive(Clone, Copy)]
+struct Palette {
+    window: Color32,
+    surface: Color32,
+    raised: Color32,
+    control: Color32,
+    segment: Color32,
+    annotation: Color32,
+    selected: Color32,
+    danger_row: Color32,
+    danger: Color32,
+    scrim: Color32,
+    border: Color32,
+    text: Color32,
+    muted: Color32,
+    subtle: Color32,
+    passed: Color32,
+    warning: Color32,
+    failed: Color32,
+    note: Color32,
+}
+
+const GRAPHITE: Palette = Palette {
+    window: GRAPHITE_WINDOW,
+    surface: GRAPHITE_SURFACE,
+    raised: GRAPHITE_RAISED,
+    control: GRAPHITE_CONTROL,
+    segment: GRAPHITE_SEGMENT,
+    annotation: GRAPHITE_ANNOTATION,
+    selected: GRAPHITE_SELECTED,
+    danger_row: GRAPHITE_DANGER_ROW,
+    danger: GRAPHITE_DANGER,
+    scrim: GRAPHITE_SCRIM,
+    border: GRAPHITE_BORDER,
+    text: GRAPHITE_TEXT,
+    muted: GRAPHITE_MUTED,
+    subtle: GRAPHITE_SUBTLE,
+    passed: GRAPHITE_PASSED,
+    warning: GRAPHITE_WARNING,
+    failed: GRAPHITE_FAILED,
+    note: Color32::from_rgb(232, 196, 106),
+};
+
+const OLED: Palette = Palette {
+    window: Color32::from_rgb(0, 0, 0),
+    surface: Color32::from_rgb(9, 9, 11),
+    raised: Color32::from_rgb(16, 16, 19),
+    control: Color32::from_rgb(22, 22, 26),
+    segment: Color32::from_rgb(16, 16, 19),
+    annotation: Color32::from_rgb(9, 9, 11),
+    selected: Color32::from_rgb(15, 26, 48),
+    danger_row: Color32::from_rgb(34, 18, 22),
+    danger: Color32::from_rgb(50, 24, 29),
+    scrim: Color32::from_rgba_unmultiplied_const(0, 0, 0, 220),
+    border: Color32::from_rgb(28, 28, 33),
+    text: Color32::from_rgb(230, 230, 233),
+    muted: Color32::from_rgb(154, 154, 164),
+    subtle: Color32::from_rgb(118, 118, 128),
+    passed: Color32::from_rgb(127, 184, 160),
+    warning: Color32::from_rgb(212, 176, 112),
+    failed: Color32::from_rgb(240, 130, 135),
+    note: Color32::from_rgb(232, 196, 106),
+};
+
+// `pair.rs` is intentionally frozen in this worktree. These compatibility
+// constants keep that isolated modal on the default OLED palette.
+pub const BG_SCRIM: Color32 = OLED.scrim;
+pub const TEXT_PRIMARY: Color32 = OLED.text;
+pub const TEXT_MUTED: Color32 = OLED.muted;
+pub const STATUS_FAILED: Color32 = OLED.failed;
 /// Default speaker palette; live colours are [`speaker_colour`] / [`Appearance`].
 pub const SPEAKER: [Color32; 4] = [
     Color32::from_rgb(147, 177, 213),
@@ -46,6 +115,8 @@ pub const SPEAKER: [Color32; 4] = [
 /// User-tunable colours and text size; persisted in preferences.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Appearance {
+    #[serde(default)]
+    pub theme: ThemeChoice,
     pub accent: [u8; 3],
     pub speakers: [[u8; 3]; 4],
     pub text_scale: f32,
@@ -54,6 +125,7 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
+            theme: ThemeChoice::Oled,
             accent: [ACCENT.r(), ACCENT.g(), ACCENT.b()],
             speakers: [
                 [SPEAKER[0].r(), SPEAKER[0].g(), SPEAKER[0].b()],
@@ -97,6 +169,91 @@ pub fn accent() -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
+fn palette() -> Palette {
+    match appearance().theme {
+        ThemeChoice::Oled => OLED,
+        ThemeChoice::Graphite => GRAPHITE,
+    }
+}
+
+pub fn bg_window() -> Color32 {
+    palette().window
+}
+pub fn bg_surface() -> Color32 {
+    palette().surface
+}
+pub fn bg_raised() -> Color32 {
+    palette().raised
+}
+pub fn bg_control() -> Color32 {
+    palette().control
+}
+pub fn bg_segment() -> Color32 {
+    palette().segment
+}
+pub fn bg_annotation() -> Color32 {
+    palette().annotation
+}
+pub fn bg_selected() -> Color32 {
+    palette().selected
+}
+pub fn bg_danger_row() -> Color32 {
+    palette().danger_row
+}
+/// Pending human review: warm enough to scan, dark enough for OLED body text.
+pub fn bg_review_row() -> Color32 {
+    bg_raised().lerp_to_gamma(status_warning(), 0.22)
+}
+pub fn bg_danger() -> Color32 {
+    palette().danger
+}
+pub fn bg_scrim() -> Color32 {
+    palette().scrim
+}
+pub fn border_default() -> Color32 {
+    palette().border
+}
+pub fn text_primary() -> Color32 {
+    palette().text
+}
+pub fn text_muted() -> Color32 {
+    palette().muted
+}
+pub fn text_subtle() -> Color32 {
+    palette().subtle
+}
+pub fn text_audio_clip() -> Color32 {
+    palette().muted
+}
+pub fn bg_audio_clip_badge() -> Color32 {
+    palette().segment
+}
+/// The word being spoken: the accent, lifted toward white so it reads on dark surfaces.
+pub fn read_along_word() -> Color32 {
+    accent().lerp_to_gamma(Color32::WHITE, 0.3)
+}
+pub fn on_accent() -> Color32 {
+    Color32::from_rgb(21, 28, 41)
+}
+pub fn status_passed() -> Color32 {
+    palette().passed
+}
+pub fn status_warning() -> Color32 {
+    palette().warning
+}
+pub fn status_failed() -> Color32 {
+    palette().failed
+}
+pub fn note() -> Color32 {
+    palette().note
+}
+pub fn on_danger() -> Color32 {
+    Color32::from_rgb(255, 252, 250)
+}
+pub fn danger_pill() -> Color32 {
+    Color32::from_rgb(196, 72, 82)
+}
+
 fn colour_from_rgb(rgb: [u8; 3]) -> Color32 {
     Color32::from_rgb(rgb[0], rgb[1], rgb[2])
 }
@@ -114,6 +271,9 @@ pub const RADIUS_DIALOG: f32 = 12.0;
 pub const TITLE_BAR_HEIGHT: f32 = 38.0;
 pub const EPISODE_HEADER_HEIGHT: f32 = 76.0;
 pub const TIMELINE_HEIGHT: f32 = 188.0;
+pub const DOCK_TIMELINE_HEIGHT: f32 = 136.0;
+pub const DOCK_OVERVIEW_HEIGHT: f32 = 10.0;
+pub const DOCK_WAVE_HEIGHT: f32 = 66.0;
 pub const TIMELINE_MIN: f32 = 140.0;
 /// Timeline may grow to this fraction of the workspace height.
 pub const TIMELINE_MAX_FRACTION: f32 = 0.7;
@@ -162,6 +322,38 @@ pub const TABLE_COL_SPEAKER: f32 = 82.0;
 pub const TABLE_COL_DURATION: f32 = 60.0;
 pub const TABLE_COL_VERIFICATION: f32 = 106.0;
 pub const TABLE_COL_GAP: f32 = 12.0;
+/// Slim episode header (logo, name, stats, text buttons on one line).
+pub const HEADER_SLIM_HEIGHT: f32 = 40.0;
+pub const CHAT_BUBBLE_RADIUS: f32 = 12.0;
+/// Bubble width as a fraction of the transcript column.
+pub const CHAT_BUBBLE_MAX_FRACTION: f32 = 0.78;
+pub const CHAT_BUBBLE_MIN: f32 = 220.0;
+pub const CHAT_BUBBLE_PAD_X: f32 = 12.0;
+pub const CHAT_BUBBLE_PAD_Y: f32 = 16.0;
+pub const CHAT_AVATAR: f32 = 26.0;
+pub const CHAT_AVATAR_GAP: f32 = 8.0;
+/// Speaker-colour disc behind initials.
+pub const CHAT_AVATAR_FILL: f32 = 0.22;
+pub const CHAT_ROW_GAP: f32 = 18.0;
+pub const CHAT_NAME_GAP: f32 = 16.0;
+pub const CHAT_SIDE_INSET: f32 = 12.0;
+pub const CHAT_CHIP_PAD_X: f32 = 6.0;
+pub const CHAT_CHIP_PAD_Y: f32 = 2.0;
+pub const CHAT_CHIP_RADIUS: f32 = 4.0;
+pub const CHAT_ACTION: f32 = 22.0;
+pub const CHAT_FOOTER_HEIGHT: f32 = 26.0;
+/// Regenerate icon at the end of a stale turn's footer.
+pub const CHAT_FOOTER_ICON: f32 = 16.0;
+pub const CHAT_DASH: f32 = 4.0;
+pub const CHAT_SELECT_STROKE: f32 = 1.5;
+/// Left review column (picture + selected-turn card) as a fraction of the row.
+pub const REVIEW_LEFT_FRACTION: f32 = 0.56;
+pub const REVIEW_LEFT_MIN: f32 = 300.0;
+pub const REVIEW_RIGHT_MIN: f32 = 220.0;
+pub const TAB_BAR_HEIGHT: f32 = 32.0;
+pub const FILTER_COMPACT_HEIGHT: f32 = 34.0;
+/// Playback bar space needed to show the device menu and auto-advance inline.
+pub const PLAYBACK_OPTIONS_FULL_WIDTH: f32 = 720.0;
 pub const INSPECTOR_WIDTH_SELECTED_TURN: f32 = 376.0;
 pub const INSPECTOR_WIDTH_VERIFICATION: f32 = 436.0;
 pub const INSPECTOR_WIDTH_JOB_RUNNER: f32 = 510.0;
@@ -304,6 +496,10 @@ pub fn icon(name: &str) -> egui::ImageSource<'static> {
         "shield-check-26-accent" => {
             egui::include_image!("../design/assets/icons/shield-check-26-accent.svg")
         }
+        "skip-back-16-text" => egui::include_image!("../design/assets/icons/skip-back-16-text.svg"),
+        "skip-forward-16-text" => {
+            egui::include_image!("../design/assets/icons/skip-forward-16-text.svg")
+        }
         "square-16-text" => egui::include_image!("../design/assets/icons/square-16-text.svg"),
         "terminal-22-danger" => {
             egui::include_image!("../design/assets/icons/terminal-22-danger.svg")
@@ -353,13 +549,13 @@ pub fn text(value: impl Into<String>, size: f32, colour: Color32) -> RichText {
     RichText::new(value).font(font(size)).color(colour)
 }
 pub fn heading(value: impl Into<String>, size: f32) -> RichText {
-    RichText::new(value).font(bold(size)).color(TEXT_PRIMARY)
+    RichText::new(value).font(bold(size)).color(text_primary())
 }
 pub fn field_label(ui: &mut egui::Ui, value: &str) -> egui::Response {
     ui.label(
         RichText::new(value.to_uppercase())
             .font(bold(FIELD_LABEL))
-            .color(TEXT_MUTED),
+            .color(text_muted()),
     )
 }
 
@@ -370,14 +566,14 @@ pub const TEXT_WIDTH_CAP: f32 = 200.0;
 /// Width of `value` laid out on a single line in `font`.
 pub fn text_width(ui: &egui::Ui, value: impl Into<String>, font: FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(value.into(), font, TEXT_MUTED)
+        .layout_no_wrap(value.into(), font, text_muted())
         .size()
         .x
 }
 /// Height of `value` wrapped to `wrap_width` in `font`.
 pub fn wrapped_height(ui: &egui::Ui, value: &str, font: FontId, wrap_width: f32) -> f32 {
     ui.painter()
-        .layout(value.to_string(), font, TEXT_MUTED, wrap_width)
+        .layout(value.to_string(), font, text_muted(), wrap_width)
         .size()
         .y
 }
@@ -467,14 +663,14 @@ fn apply_style(ctx: &egui::Context) {
     style.visuals.text_cursor.blink = false;
     style.animation_time = 0.0;
     style.scroll_animation = egui::style::ScrollAnimation::none();
-    style.visuals.panel_fill = BG_WINDOW;
-    style.visuals.window_fill = BG_SURFACE;
-    style.visuals.extreme_bg_color = BG_WINDOW;
-    style.visuals.faint_bg_color = BG_SURFACE;
-    style.visuals.override_text_color = Some(TEXT_PRIMARY);
-    style.visuals.selection.bg_fill = BG_SELECTED;
+    style.visuals.panel_fill = bg_window();
+    style.visuals.window_fill = bg_surface();
+    style.visuals.extreme_bg_color = bg_window();
+    style.visuals.faint_bg_color = bg_surface();
+    style.visuals.override_text_color = Some(text_primary());
+    style.visuals.selection.bg_fill = bg_selected();
     style.visuals.selection.stroke = egui::Stroke::new(BORDER, accent());
-    style.visuals.window_stroke = egui::Stroke::new(BORDER, BORDER_DEFAULT);
+    style.visuals.window_stroke = egui::Stroke::new(BORDER, border_default());
     style.visuals.window_corner_radius = egui::CornerRadius::same(RADIUS_WINDOW as u8);
     style.visuals.disabled_alpha = OPACITY_DISABLED;
     for widget in [
@@ -483,14 +679,14 @@ fn apply_style(ctx: &egui::Context) {
         &mut style.visuals.widgets.active,
         &mut style.visuals.widgets.noninteractive,
     ] {
-        widget.bg_fill = BG_CONTROL;
-        widget.weak_bg_fill = BG_CONTROL;
-        widget.bg_stroke = egui::Stroke::new(BORDER, BORDER_DEFAULT);
-        widget.fg_stroke = egui::Stroke::new(BORDER, TEXT_PRIMARY);
+        widget.bg_fill = bg_control();
+        widget.weak_bg_fill = bg_control();
+        widget.bg_stroke = egui::Stroke::new(BORDER, border_default());
+        widget.fg_stroke = egui::Stroke::new(BORDER, text_primary());
         widget.corner_radius = egui::CornerRadius::same(RADIUS_CONTROL as u8);
     }
     style.visuals.widgets.hovered.bg_stroke.color = accent();
-    style.visuals.widgets.active.bg_fill = BG_SELECTED;
+    style.visuals.widgets.active.bg_fill = bg_selected();
     style.spacing.item_spacing = egui::vec2(SPACE_8, SPACE_6);
     style.spacing.button_padding = egui::vec2(BUTTON_PAD_X, 0.0);
     style.spacing.interact_size.y = BUTTON_HEIGHT;
@@ -532,8 +728,8 @@ pub fn icon_button(ui: &mut egui::Ui, icon_name: &str, enabled: bool) -> egui::R
             egui::Button::image(
                 egui::Image::new(icon(icon_name)).fit_to_exact_size(egui::Vec2::splat(BUTTON_ICON)),
             )
-            .fill(BG_CONTROL)
-            .stroke(egui::Stroke::new(BORDER, BORDER_DEFAULT))
+            .fill(bg_control())
+            .stroke(egui::Stroke::new(BORDER, border_default()))
             .corner_radius(RADIUS_CONTROL as u8)
             .min_size(egui::Vec2::splat(BUTTON_HEIGHT)),
         )
@@ -548,9 +744,9 @@ fn button(
     primary: bool,
 ) -> egui::Response {
     let text = RichText::new(label).font(bold(BUTTON)).color(if primary {
-        ON_ACCENT
+        on_accent()
     } else {
-        TEXT_PRIMARY
+        text_primary()
     });
     let button = if let Some(name) = icon_name {
         egui::Button::new((
@@ -565,8 +761,8 @@ fn button(
         button
             .gap(BUTTON_ICON_GAP)
             .wrap_mode(egui::TextWrapMode::Extend)
-            .fill(if primary { accent() } else { BG_CONTROL })
-            .stroke(egui::Stroke::new(BORDER, BORDER_DEFAULT))
+            .fill(if primary { accent() } else { bg_control() })
+            .stroke(egui::Stroke::new(BORDER, border_default()))
             .corner_radius(RADIUS_CONTROL as u8)
             .min_size(egui::vec2(0.0, BUTTON_HEIGHT)),
     )
@@ -584,10 +780,12 @@ pub fn find_shortcut(ui: &mut egui::Ui, replace: bool) -> egui::Response {
     } else {
         font(SECONDARY)
     };
-    let galley = ui.painter().layout_no_wrap(label.into(), face, TEXT_MUTED);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.into(), face, text_muted());
     let letter = ui
         .painter()
-        .layout_no_wrap("F".into(), font(CAPTION), TEXT_MUTED);
+        .layout_no_wrap("F".into(), font(CAPTION), text_muted());
     let symbol = CAPTION * FONT_SCALE * text_scale();
     let symbols = if replace { 2.0 } else { 1.0 };
     let width = galley.size().x + SPACE_8 * 2.0 + symbol * symbols + letter.size().x;
@@ -603,8 +801,8 @@ pub fn find_shortcut(ui: &mut egui::Ui, replace: bool) -> egui::Response {
         ui.painter().rect(
             rect,
             RADIUS_CONTROL,
-            BG_CONTROL,
-            egui::Stroke::new(BORDER, BORDER_DEFAULT),
+            bg_control(),
+            egui::Stroke::new(BORDER, border_default()),
             egui::StrokeKind::Inside,
         );
     }
@@ -612,13 +810,13 @@ pub fn find_shortcut(ui: &mut egui::Ui, replace: bool) -> egui::Response {
     ui.painter().galley(
         egui::pos2(x, rect.center().y - galley.size().y / 2.0),
         galley.clone(),
-        TEXT_MUTED,
+        text_muted(),
     );
     let start = egui::pos2(
         x + galley.size().x + SPACE_4,
         rect.center().y - symbol / 2.0,
     );
-    let stroke = egui::Stroke::new(BORDER, TEXT_MUTED);
+    let stroke = egui::Stroke::new(BORDER, text_muted());
     let point = |x: f32, y: f32| start + egui::vec2(x * symbol, y * symbol);
     ui.painter().rect_stroke(
         egui::Rect::from_min_max(point(0.25, 0.25), point(0.75, 0.75)),
@@ -653,7 +851,7 @@ pub fn find_shortcut(ui: &mut egui::Ui, replace: bool) -> egui::Response {
             rect.center().y - letter.size().y / 2.0,
         ),
         letter,
-        TEXT_MUTED,
+        text_muted(),
     );
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -666,6 +864,44 @@ pub fn find_shortcut(ui: &mut egui::Ui, replace: bool) -> egui::Response {
             },
         )
     });
+    response
+}
+
+/// Draw a Command-key outline with text in the same fallback used by Find.
+pub fn command_hint(ui: &mut egui::Ui, trailing: &str) -> egui::Response {
+    let symbol = CAPTION * FONT_SCALE * text_scale();
+    let galley = ui
+        .painter()
+        .layout_no_wrap(trailing.into(), font(CAPTION), text_subtle());
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(symbol + SPACE_4 + galley.size().x, BUTTON_HEIGHT),
+        egui::Sense::hover(),
+    );
+    let start = egui::pos2(rect.left(), rect.center().y - symbol / 2.0);
+    let stroke = egui::Stroke::new(BORDER, text_subtle());
+    let point = |x: f32, y: f32| start + egui::vec2(x * symbol, y * symbol);
+    ui.painter().rect_stroke(
+        egui::Rect::from_min_max(point(0.25, 0.25), point(0.75, 0.75)),
+        0,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
+    for (x, y) in [(0.0, 0.0), (0.65, 0.0), (0.0, 0.65), (0.65, 0.65)] {
+        ui.painter().rect_stroke(
+            egui::Rect::from_min_max(point(x, y), point(x + 0.35, y + 0.35)),
+            RADIUS_CONTROL,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().galley(
+        egui::pos2(
+            start.x + symbol + SPACE_4,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        text_subtle(),
+    );
     response
 }
 
@@ -724,6 +960,7 @@ mod tests {
     #[test]
     fn appearance_serde_round_trip() {
         let a = Appearance {
+            theme: ThemeChoice::Graphite,
             accent: [10, 20, 30],
             speakers: [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]],
             text_scale: 1.15,
@@ -731,6 +968,24 @@ mod tests {
         let json = serde_json::to_string(&a).unwrap();
         let restored: Appearance = serde_json::from_str(&json).unwrap();
         assert_eq!(restored, a);
+    }
+
+    #[test]
+    fn theme_persistence_defaults_old_preferences_to_oled() {
+        let old = serde_json::json!({
+            "accent": [140, 175, 243],
+            "speakers": [[1,2,3],[4,5,6],[7,8,9],[10,11,12]],
+            "text_scale": 1.0
+        });
+        let restored: Appearance = serde_json::from_value(old).unwrap();
+        assert_eq!(restored.theme, ThemeChoice::Oled);
+        let graphite = Appearance {
+            theme: ThemeChoice::Graphite,
+            ..Appearance::default()
+        };
+        let restored: Appearance =
+            serde_json::from_str(&serde_json::to_string(&graphite).unwrap()).unwrap();
+        assert_eq!(restored.theme, ThemeChoice::Graphite);
     }
 
     #[test]

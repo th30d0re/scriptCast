@@ -490,6 +490,94 @@ pub fn paint_columns(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EpisodeColumn {
+    pub amplitude: f32,
+    pub turn: Option<usize>,
+}
+
+/// Build one continuous episode envelope. Empty timeline gaps deliberately
+/// produce zero-amplitude columns; the painter gives them a one-pixel spine.
+pub fn episode_columns(
+    placements: &[(usize, u64, u64, &Envelope)],
+    start_ms: f64,
+    end_ms: f64,
+    count: usize,
+) -> Vec<EpisodeColumn> {
+    if count == 0 || end_ms <= start_ms {
+        return Vec::new();
+    }
+    let step = (end_ms - start_ms) / count as f64;
+    (0..count)
+        .map(|column| {
+            let from = start_ms + column as f64 * step;
+            let to = from + step;
+            let Some((turn, turn_start, _, envelope)) = placements
+                .iter()
+                .find(|(_, begin, end, _)| (*begin as f64) < to && (*end as f64) > from)
+            else {
+                return EpisodeColumn {
+                    amplitude: 0.0,
+                    turn: None,
+                };
+            };
+            let local_from = ((from - *turn_start as f64) / 1000.0).max(0.0);
+            let local_to = ((to - *turn_start as f64) / 1000.0)
+                .min(envelope.duration_secs())
+                .max(local_from);
+            let amplitude = bars_between(envelope, local_from, local_to, 1)
+                .first()
+                .copied()
+                .unwrap_or(0.0);
+            EpisodeColumn {
+                amplitude,
+                turn: Some(*turn),
+            }
+        })
+        .collect()
+}
+
+/// Paint a filled, unbroken waveform polygon as one mesh.
+pub fn paint_solid(
+    painter: &egui::Painter,
+    columns: &[EpisodeColumn],
+    rect: egui::Rect,
+    min_height: f32,
+    color_at: impl Fn(usize, f32) -> egui::Color32,
+) {
+    if columns.is_empty() || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    let step = rect.width() / columns.len() as f32;
+    let centre = rect.center().y;
+    for (i, column) in columns.iter().enumerate() {
+        let x0 = rect.left() + i as f32 * step;
+        let x1 = (x0 + step).min(rect.right());
+        // A short running peak and a soft curve read as one solid shape.
+        let near = &columns[i.saturating_sub(3)..(i + 4).min(columns.len())];
+        let peak = if column.turn.is_none() {
+            0.0
+        } else {
+            near.iter().fold(0.0f32, |peak, c| peak.max(c.amplitude))
+        };
+        let half = (peak.clamp(0.0, 1.0).powf(0.6) * rect.height() * 0.48).max(min_height / 2.0);
+        let color = color_at(i, (x0 + x1) / 2.0);
+        let base = mesh.vertices.len() as u32;
+        for pos in [
+            egui::pos2(x0, centre - half),
+            egui::pos2(x1, centre - half),
+            egui::pos2(x1, centre + half),
+            egui::pos2(x0, centre + half),
+        ] {
+            mesh.colored_vertex(pos, color);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 /// Device-pixel span, pulled in slightly so an edge is not exactly on a pixel
 /// boundary. A boundary edge covers a different pixel whenever it jitters by a
 /// fraction, and the bar changes brightness.
@@ -565,6 +653,8 @@ pub struct Waveforms {
     receiver: std::sync::mpsc::Receiver<(usize, Envelope)>,
     envelopes: HashMap<usize, Envelope>,
     canceled: Arc<std::sync::atomic::AtomicBool>,
+    generation: u64,
+    finished: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Waveforms {
@@ -573,6 +663,8 @@ impl Waveforms {
         let canceled = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
         let canceled_clone = canceled.clone();
+        let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let finished_clone = Arc::clone(&finished);
         let mut jobs = Vec::new();
         for (i, turn) in episode.turns.iter().enumerate() {
             if !turn.wav_paths.is_empty() {
@@ -596,6 +688,7 @@ impl Waveforms {
                     }
                 }
             }
+            finished_clone.store(true, Ordering::Relaxed);
             ctx.request_repaint();
         });
 
@@ -603,17 +696,28 @@ impl Waveforms {
             receiver,
             envelopes: HashMap::new(),
             canceled,
+            generation: 0,
+            finished,
         }
     }
 
     pub fn poll(&mut self) {
         for (idx, env) in self.receiver.try_iter() {
             self.envelopes.insert(idx, env);
+            self.generation += 1;
         }
     }
 
     pub fn get(&self, turn: usize) -> Option<&Envelope> {
         self.envelopes.get(&turn)
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn is_decoding(&self) -> bool {
+        !self.finished.load(Ordering::Relaxed)
     }
 }
 
@@ -648,6 +752,20 @@ mod tests {
     fn test_bars_n_0() {
         let env = env_of(vec![0.1, 0.2], 100);
         assert_eq!(bars(&env, 0), Vec::<f32>::new());
+    }
+
+    #[test]
+    fn episode_envelope_preserves_timeline_gaps() {
+        let first = env_of(vec![0.5; 100], 100);
+        let second = env_of(vec![0.8; 100], 100);
+        let placements = [(0, 0, 1_000, &first), (1, 2_000, 3_000, &second)];
+        let columns = episode_columns(&placements, 0.0, 3_000.0, 6);
+        assert_eq!(columns.len(), 6);
+        assert_eq!(columns[0].turn, Some(0));
+        assert_eq!(columns[2].turn, None);
+        assert_eq!(columns[3].turn, None);
+        assert_eq!(columns[5].turn, Some(1));
+        assert_eq!(columns[2].amplitude, 0.0);
     }
 
     #[test]

@@ -1,0 +1,6 @@
+#!/bin/sh
+trap 'exit 0' TERM
+printf '%s\n' started
+sleep 1
+printf '%s\n' running
+while :; do sleep 1; done

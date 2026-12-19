@@ -1,0 +1,4 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+  Executable tests/phase_a.rs (remote/target/debug/deps/phase_a-e2cb5ff6a7cc2c57)
+  Executable tests/phase_c.rs (remote/target/debug/deps/phase_c-41107d08545d7cd7)
+  Executable tests/phase_d.rs (remote/target/debug/deps/phase_d-a14df5743f282111)
