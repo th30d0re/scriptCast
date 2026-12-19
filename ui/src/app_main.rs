@@ -632,6 +632,8 @@ impl Browser {
         crate::use_fixed_clock();
         crate::episode::ignore_project_env(true);
         let cli = capture::Cli::parse(args).unwrap_or_else(|message| panic!("{message}"));
+        // README captures of a real episode need the script text, which comes from the CLI.
+        let live_harness = std::env::var_os("SCRIPTCAST_HARNESS_LIVE").is_some();
         let _ = std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"));
         let mut app = Self {
             preferences: Preferences::default(),
@@ -664,12 +666,20 @@ impl Browser {
         if let Some(path) = &cli.episode {
             let episode = Episode::load(path).unwrap_or_else(|error| panic!("{error}"));
             app.accept_episode(episode, ctx);
-            if let Some(episode) = app.episode.as_mut() {
+            if !live_harness
+                && let Some(episode) = app.episode.as_mut()
+            {
                 episode.project_root = None;
             }
         }
+        if live_harness {
+            let cli_dir = std::env::var_os("SCRIPTCAST_HARNESS_CLI").map(std::path::PathBuf::from);
+            app.export_command = Some(crate::cli::resolve_export(cli_dir.as_deref()));
+        }
         app.jobs.resolving = None;
-        app.editing.load_requested = false;
+        if !live_harness {
+            app.editing.load_requested = false;
+        }
         app.retime_arm = false;
         if cli.edit || cli.context_menu.is_some() || cli.tag_toolbar.is_some() {
             install_fixture_script(&mut app, cli.tag_toolbar.is_some());
