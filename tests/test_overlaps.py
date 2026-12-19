@@ -93,3 +93,31 @@ class FixEpisodeTests(TestCase):
             self.assertTrue((root / "episode_manifest.before-overlaps.json").exists())
 
             self.assertEqual(fix_episode(root)["shifted_segments"], 0)
+
+
+class WordOffsetTests(TestCase):
+    def test_words_in_a_later_chunk_follow_that_chunk(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            # t0 overruns by 500 ms. t1 chunk 0 moves with it; t1 chunk 1 had 300 ms of slack,
+            # so it moves by only 200 ms and sits 300 ms closer to its own turn start.
+            t0 = {"turn_index": 0, "turn_id": "t0", "speaker_id": "s", "start_ms": 0, "end_ms": 1500,
+                  "segments": [segment(0, 0, 0, 1500)]}
+            t1 = {"turn_index": 1, "turn_id": "t1", "speaker_id": "s", "start_ms": 1350, "end_ms": 3500,
+                  "segments": [segment(1, 0, 1350, 1000), segment(1, 1, 3000, 500)]}
+            (root / "episode_manifest.json").write_text(json.dumps({"turns": [t0, t1]}))
+            words = [{"text": "a", "start_ms": 0, "end_ms": 400},
+                     {"text": "b", "start_ms": 1700, "end_ms": 2000}]
+            (root / "word_timings.json").write_text(
+                json.dumps({"manifest_sha256": "old", "turns": {"t1": words}}))
+
+            fix_episode(root)
+
+            manifest = json.loads((root / "episode_manifest.json").read_text())
+            segments = manifest["turns"][1]["segments"]
+            self.assertEqual([s["start_ms"] for s in segments], [1850, 3200])
+            timings = json.loads((root / "word_timings.json").read_text())
+            first, second = timings["turns"]["t1"]
+            self.assertEqual((first["start_ms"], first["end_ms"]), (0, 400))
+            self.assertEqual((second["start_ms"], second["end_ms"]), (1400, 1700))
+            self.assertEqual(second["start_ms"] + manifest["turns"][1]["start_ms"], 3250)

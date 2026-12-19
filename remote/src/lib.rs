@@ -7,6 +7,7 @@ pub mod protocol;
 pub mod registry;
 pub mod session;
 pub mod turn_id;
+pub mod wav;
 
 use std::sync::Arc;
 

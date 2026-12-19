@@ -220,6 +220,27 @@ def _shift_manifest(manifest: dict, turn: dict, segment: dict, duration_ms: int,
     return delta
 
 
+def _sync_render_state(state_path: Path, manifest: dict) -> None:
+    """Copy segment positions and durations from the edited manifest into render_state.json.
+
+    Resume and selective regeneration read their position map from the render
+    state, so it must move with the manifest.
+    """
+    if not state_path.exists():
+        return
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    published = {(turn["turn_id"], segment["chunk_index"]): segment
+                 for turn in manifest["turns"] for segment in turn["segments"]}
+    for entry in state.get("segments", []):
+        segment = published.get((entry["turn_id"], entry["chunk_index"]))
+        if segment is None:
+            continue
+        for key in ("start_ms", "duration_ms", "speech_duration_ms"):
+            if key in segment and key in entry:
+                entry[key] = segment[key]
+    _atomic_bytes(state_path, (json.dumps(state, indent=2) + "\n").encode("utf-8"))
+
+
 def _shift_timings(words: list[dict], selected: list[int], replacement_spans_ms: list[tuple[int, int]],
                    replacement_ms: int) -> int:
     original_start = int(words[selected[0]]["start_ms"])
@@ -444,6 +465,7 @@ def redo_words(
     _shift_manifest(manifest, manifest_turn, segment, duration_ms, speech_ms, new_checksum, marker)
     new_manifest_raw = _json_bytes(manifest)
     timing_data["manifest_sha256"] = _manifest_digest(new_manifest_raw)
+    _sync_render_state(episode_dir / "render_state.json", manifest)
     _atomic_bytes(manifest_path, new_manifest_raw)
     atomic_write(timings_path, timing_data)
     result["applied"] = True

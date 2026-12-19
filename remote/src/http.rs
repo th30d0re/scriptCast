@@ -64,10 +64,30 @@ async fn audio(
     let Some(turn) = entry.episode.turns.iter().find(|turn| turn.index == index) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(path) = turn.wav_paths.first() else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    serve_bounded_file(&entry.episode.dir, path, request, Some("audio/wav")).await
+    let dir = entry.episode.dir.clone();
+    let paths = turn.wav_paths.clone();
+    match paths.as_slice() {
+        [] => StatusCode::NOT_FOUND.into_response(),
+        [path] => serve_bounded_file(&dir, path, request, Some("audio/wav")).await,
+        // The client loads one URL per turn, so a turn with several rendered
+        // chunks is served as one joined file.
+        _ => {
+            for path in &paths {
+                if !is_inside(&dir, path) {
+                    return StatusCode::NOT_FOUND.into_response();
+                }
+            }
+            let joined = tokio::task::spawn_blocking(move || crate::wav::joined_file(&paths)).await;
+            match joined {
+                Ok(Ok(path)) => serve_file(&path, request, Some("audio/wav")).await,
+                Ok(Err(error)) => {
+                    eprintln!("joining turn audio failed: {error}");
+                    StatusCode::INTERNAL_SERVER_ERROR.into_response()
+                }
+                Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            }
+        }
+    }
 }
 
 async fn still(
@@ -98,22 +118,31 @@ fn valid_token(state: &AppState, token: Option<&String>) -> bool {
     token.is_some_and(|token| state.tokens.contains(token))
 }
 
+fn is_inside(boundary: &FsPath, path: &FsPath) -> bool {
+    match (std::fs::canonicalize(boundary), std::fs::canonicalize(path)) {
+        (Ok(boundary), Ok(path)) => path.starts_with(boundary) && path.is_file(),
+        _ => false,
+    }
+}
+
 async fn serve_bounded_file(
     boundary: &FsPath,
     path: &FsPath,
     request: Request<Body>,
     content_type: Option<&'static str>,
 ) -> Response {
-    let Ok(boundary) = std::fs::canonicalize(boundary) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Ok(path) = std::fs::canonicalize(path) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    if !path.starts_with(boundary) || !path.is_file() {
+    if !is_inside(boundary, path) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let mut response = match ServeFile::new(path).oneshot(request).await {
+    serve_file(path, request, content_type).await
+}
+
+async fn serve_file(
+    path: &FsPath,
+    request: Request<Body>,
+    content_type: Option<&'static str>,
+) -> Response {
+    let mut response = match ServeFile::new(path.to_path_buf()).oneshot(request).await {
         Ok(response) => response.map(Body::new),
         Err(error) => {
             eprintln!("file response failed: {error}");

@@ -107,6 +107,39 @@ def _atomic_bytes(path: Path, raw: bytes) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _word_shifts(manifest: dict, resolved: Mapping[SegmentKey, int]) -> dict[str, list[tuple[int, int]]]:
+    """Per turn id: (old offset of a chunk from the turn start, change of that offset), by offset."""
+    shifts: dict[str, list[tuple[int, int]]] = {}
+    for turn in manifest["turns"]:
+        segments = turn["segments"]
+        if not segments:
+            continue
+        key = turn["turn_id"]
+        old_turn_start = turn["start_ms"]
+        new_turn_start = resolved[(key, segments[0]["chunk_index"])]
+        rows = []
+        for segment in segments:
+            old = segment["start_ms"] - old_turn_start
+            new = resolved[(key, segment["chunk_index"])] - new_turn_start
+            rows.append((old, new - old))
+        rows.sort()
+        if any(delta for _, delta in rows):
+            shifts[key] = rows
+    return shifts
+
+
+def _shift_words(turns: dict, shifts: Mapping[str, list[tuple[int, int]]]) -> None:
+    for turn_id, rows in shifts.items():
+        for word in turns.get(turn_id, []):
+            delta = 0
+            for offset, change in rows:
+                if word["start_ms"] >= offset:
+                    delta = change
+            if delta:
+                word["start_ms"] += delta
+                word["end_ms"] += delta
+
+
 def fix_episode(episode_dir: Path, *, dry_run: bool = False) -> dict[str, object]:
     """Rewrite an episode's manifest, render state and word-timings digest without overlaps."""
     manifest_path = episode_dir / "episode_manifest.json"
@@ -134,6 +167,10 @@ def fix_episode(episode_dir: Path, *, dry_run: bool = False) -> dict[str, object
     if not backup.exists():
         backup.write_bytes(manifest_path.read_bytes())
 
+    # Word timings are offsets from the turn start. A later chunk that moves by a different
+    # amount than the first one carries its words with it.
+    word_shifts = _word_shifts(manifest, resolved)
+
     for turn in manifest["turns"]:
         for segment in turn["segments"]:
             start = resolved[(turn["turn_id"], segment["chunk_index"])]
@@ -154,6 +191,7 @@ def fix_episode(episode_dir: Path, *, dry_run: bool = False) -> dict[str, object
     _atomic_bytes(manifest_path, manifest_raw)
     if timings_path.exists():
         timings = json.loads(timings_path.read_text(encoding="utf-8"))
+        _shift_words(timings.get("turns", {}), word_shifts)
         timings["manifest_sha256"] = hashlib.sha256(manifest_raw).hexdigest()
         _atomic_bytes(timings_path, (json.dumps(timings, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
     result["applied"] = True

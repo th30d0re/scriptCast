@@ -205,3 +205,27 @@ def test_cli_json_is_one_line_and_pace_validation(episode, capsys):
     }
     with pytest.raises(ValueError, match="pace"):
         wr.redo_words(directory, script, voices, 0, words=[1], pace=1.21, dry_run=True)
+
+
+def test_apply_moves_render_state_with_the_manifest(episode):
+    directory, script, voices, turns, _wav = episode
+    state_path = directory / "render_state.json"
+    state_path.write_text(json.dumps({"schema_version": "2.0", "segments": [
+        {"turn_id": turns[0].turn_id, "chunk_index": 0, "start_ms": 0,
+         "duration_ms": 1_000, "speech_duration_ms": 1_000, "gap_after_ms": 100},
+        {"turn_id": turns[1].turn_id, "chunk_index": 0, "start_ms": 1_100,
+         "duration_ms": 700, "speech_duration_ms": 700, "gap_after_ms": 0},
+    ]}))
+    wr.redo_words(directory, script, voices, 0, word_text="subscript", take=1,
+                  engine=FakeEngine(), aligner=fake_aligner)
+    manifest = json.loads((directory / "episode_manifest.json").read_text())
+    published = {(t["turn_id"], s["chunk_index"]): s for t in manifest["turns"] for s in t["segments"]}
+    state = json.loads(state_path.read_text())
+    for entry in state["segments"]:
+        segment = published[(entry["turn_id"], entry["chunk_index"])]
+        assert entry["start_ms"] == segment["start_ms"]
+        assert entry["duration_ms"] == segment["duration_ms"]
+        assert entry["speech_duration_ms"] == segment["speech_duration_ms"]
+    assert state["segments"][0]["duration_ms"] == 1_100
+    assert state["segments"][1]["start_ms"] == 1_200
+    assert state["segments"][0]["gap_after_ms"] == 100
