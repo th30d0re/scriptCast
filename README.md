@@ -69,18 +69,22 @@ Read the full architectural paper in [docs/biological-diffusion-layer.md](docs/b
 The native macOS app is `scriptcast-ui`, a Rust window. It opens a project, lays every turn on a 60 Hz timeline and waveform mesh, previews synchronized silent video shots on the playhead, plays the rendered audio, records live human takes, and edits voices, clips, and pronunciations. Synthesis runs through the project tools.
 
 <p align="center">
-  <a href="assets/readme/app-tour.mp4"><img src="assets/readme/app-tour.gif" alt="Tour of scriptcast-ui on a 99-turn episode: the selected turn, verification, find, the turn menu, voices, and settings" width="100%"></a>
+  <a href="assets/readme/app-tour.mp4"><img src="assets/readme/app-tour.gif" alt="Tour of scriptcast-ui on a 671-turn episode: stepping through turns, then the Notes, Verify, and Jobs tabs" width="100%"></a>
 </p>
 
-A tour of a real 99-turn, 17-minute episode. Click it for the video.
+A tour of a real 671-turn, 168-minute episode: stepping through turns, then the Notes, Verify, and Jobs tabs. Click it for the video.
 
-![Episode workspace: a chat transcript with a verification failure opened inside its bubble, the selected turn, and the timeline with a note-at-playhead button](assets/readme/app-transcript.png)
+![A real 671-turn episode: the selected turn and its script on the left, the chat transcript with a verification failure opened inside its bubble on the right, and the waveform timeline below](assets/readme/app-transcript.png)
 
 The episode window. The transcript reads as a conversation, one bubble per turn. Verification sits on the turn it checks: when the checker hears something other than the script, the heard text opens inside the bubble with **Sounds right** and **I heard...** buttons for your own verdict. The side panel is the turn you have selected, with read-along highlighting while it plays.
 
-![Notes tab: open review notes with timestamps and Done, Edit, and Delete buttons, and note markers on the timeline](assets/readme/app-notes.png)
+![Notes tab of a real episode: 37 open review notes with timestamps, the turn's line, and Done, Edit, and Delete buttons](assets/readme/app-notes.png)
 
 Review notes. Press **N** anywhere to drop a note at the playhead. Hold **N** to dictate it with on-device Phonon speech recognition; the microphone records only while the key is down and playback stays paused. Each note keeps its timestamp, turn, and speaker, and shows as a marker on the timeline. The Notes tab lists open notes, and **Send open notes** hands them to a CLI agent (Claude, Codex, Kimi, Gemini, or Cursor) as one batch.
+
+![The verification inspector for a selected turn: the expected text, the heard text, and the stress and repetition checks](assets/readme/app-verify.png)
+
+The Verify tab. For the selected turn it shows the score, the expected and heard text side by side, and the stress and repetition checks, with **Regenerate selected**, **Repair**, and **Verify again** one click away.
 
 ![The assistant sidebar open beside the transcript](assets/readme/app-assistant.png)
 
